@@ -33,6 +33,18 @@ internal val instructions =
 /** Зарезервированные слова, которые нельзя использовать как имена макросов. */
 internal val directives = setOf("IF", "ELSE", "ENDIF", "WHILE", "ENDW", "VAR", "SET", "INC", "DEC", "AIF", "AGO", "MEND", "MACRO")
 
+/**
+ * Отклоняет директивы, которые не входят в язык этого варианта.
+ *
+ * @param line строка программы с возможной меткой.
+ * @throws IllegalStateException если директива запрещена.
+ */
+internal fun checkForbiddenDirective(line: Line) {
+    when (line.mnemonic) {
+        "AIF", "AGO" -> line.fail("Директива ${line.mnemonic} запрещена в варианте 34")
+    }
+}
+
 /** Директивы макроязыка, допустимые внутри тела для этого варианта. */
 private val bodyDirectives = setOf("IF", "ELSE", "ENDIF", "WHILE", "ENDW", "VAR", "SET", "INC", "DEC")
 
@@ -41,11 +53,13 @@ private val bodyDirectives = setOf("IF", "ELSE", "ENDIF", "WHILE", "ENDW", "VAR"
  *
  * @property params имена параметров и их значения по умолчанию.
  * @property body команды тела в исходном порядке.
+ * @param declaredMacros имена макрозаголовков для диагностики запрещённых вызовов.
  * @throws IllegalStateException если тело содержит недопустимую команду или блок.
  */
 internal class Definition(
     val params: Map<String, String>,
     val body: List<Line>,
+    declaredMacros: Set<String>,
 ) {
     /** Карта переходов с индексами команд в теле. */
     val jumps = jumps(body)
@@ -59,8 +73,10 @@ internal class Definition(
     init {
         for (line in body) {
             val command = line.mnemonic
-            if (command !in instructions && command !in bodyDirectives) {
-                line.fail("Недопустимая директива или вызов в теле макроса")
+            when {
+                command in instructions || command in bodyDirectives -> Unit
+                command in declaredMacros -> line.fail("Вызов макроса $command внутри тела запрещён")
+                else -> line.fail("Неизвестная команда $command в теле макроса")
             }
         }
     }
@@ -77,6 +93,7 @@ private fun jumps(body: List<Line>): Map<Int, Int> {
     val stack = mutableListOf<Int>()
     val links = mutableMapOf<Int, Int>()
     for ((i, line) in body.withIndex()) {
+        checkForbiddenDirective(line)
         when (line.op) {
             "IF", "WHILE" -> {
                 stack.add(i)

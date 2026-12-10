@@ -11,6 +11,9 @@ private class Session : ProcessingSession {
     /** Таблица определений, индексированная нормализованным именем. */
     private val macros = mutableMapOf<String, Definition>()
 
+    /** Имена из заголовков MACRO для диагностики. Регистрация по-прежнему выполняется по ходу прохода. */
+    private var declaredMacros = emptySet<String>()
+
     /** Исполнитель директив и генератор результата текущего запуска. */
     private val expansion = Expansion()
 
@@ -40,6 +43,13 @@ private class Session : ProcessingSession {
         sequence {
             val lines = readLines(source)
             expansion.reserveSourceLabels(lines)
+            declaredMacros =
+                lines
+                    .asSequence()
+                    .filter { it.isDefinition }
+                    .map { it.op }
+                    .filter { identifier.matches(it) && it !in directives && it !in instructions }
+                    .toSet()
             var i = 0
             while (i < lines.size) {
                 val line = lines[i]
@@ -47,7 +57,11 @@ private class Session : ProcessingSession {
                     i = define(lines, i)
                     yield(DefinitionRegistered(line.number))
                 } else {
-                    yieldAll(expansion.process(line, macros[line.op]))
+                    val macro = macros[line.op]
+                    if (macro == null && line.op in declaredMacros) {
+                        line.fail("Макрос ${line.op} должен быть определён до вызова")
+                    }
+                    yieldAll(expansion.process(line, macro))
                     i++
                 }
             }
@@ -77,7 +91,7 @@ private class Session : ProcessingSession {
             val line = lines[i]
             if (line.code == "MEND") {
                 if (name in macros) header.fail("Повторное определение")
-                macros[name] = Definition(params, body)
+                macros[name] = Definition(params, body, declaredMacros)
                 return i + 1
             }
             if (line.isDefinition) {
