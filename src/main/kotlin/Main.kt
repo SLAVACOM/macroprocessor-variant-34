@@ -2,8 +2,14 @@ import macro.engine.Processor
 import macro.engine.SinglePassProcessor
 import javax.swing.SwingUtilities
 
+/** Создаёт движок варианта 34 для выбранного интерфейса. */
 fun createProcessor(): Processor = SinglePassProcessor()
 
+/**
+ * Запускает графический редактор или файловую обработку.
+ *
+ * @param args ключи и пути для CLI. Пустой массив открывает окно Swing.
+ */
 fun main(args: Array<String>) {
     val processor = createProcessor()
     if (args.isEmpty()) {

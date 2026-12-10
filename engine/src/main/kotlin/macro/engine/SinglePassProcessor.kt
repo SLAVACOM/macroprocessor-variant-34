@@ -2,25 +2,40 @@ package macro.engine
 
 /** Раскрывает макросы за один последовательный проход с предварительным объявлением. */
 class SinglePassProcessor : Processor {
+    /** Создаёт новый сеанс с отдельными таблицами и результатом. */
     override fun newSession(): ProcessingSession = Session()
 }
 
+/** Хранит определения и состояние исполнения одного запуска. */
 private class Session : ProcessingSession {
+    /** Таблица определений, индексированная нормализованным именем. */
     private val macros = mutableMapOf<String, Definition>()
+
+    /** Исполнитель директив и генератор результата текущего запуска. */
     private val expansion = Expansion()
 
+    /** Номер текущего прохода, начиная с единицы. */
     override val pass = 1
 
+    /** Возвращает накопленный вывод со строками, разделёнными LF. */
     override fun result() = expansion.result()
 
+    /** Возвращает снимок таблицы определений в порядке регистрации. */
     override fun definitions() =
         macros.map { (name, macro) ->
             val header = (listOf(name, "MACRO") + macro.params.map { (k, v) -> "$k=$v" }).joinToString(" ")
             DefinitionSnapshot(header, macro.body.map { it.code }.ifEmpty { listOf("") })
         }
 
+    /** Возвращает снимок текущих значений глобальных переменных. */
     override fun globals() = expansion.globals()
 
+    /**
+     * Продвигает один проход по исходнику и раскрывает вызовы после регистрации определений.
+     *
+     * @param source полный исходный текст программы.
+     * @return события чтения определений, команд и раскрываемых строк.
+     */
     override fun steps(source: String): Sequence<ProcessingEvent> =
         sequence {
             val lines = readLines(source)
@@ -38,6 +53,14 @@ private class Session : ProcessingSession {
             }
         }
 
+    /**
+     * Регистрирует определение, начинающееся на позиции [start].
+     *
+     * @param lines нормализованные строки программы.
+     * @param start индекс строки заголовка в [lines].
+     * @return индекс первой строки после соответствующего MEND.
+     * @throws IllegalStateException если заголовок или тело содержат ошибку.
+     */
     private fun define(
         lines: List<Line>,
         start: Int,
