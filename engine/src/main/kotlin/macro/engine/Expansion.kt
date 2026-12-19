@@ -1,21 +1,21 @@
 package macro.engine
 
 /** Распознаёт ссылку на параметр или глобальную переменную после знака доллара. */
-private val reference = Regex("""\x24([A-Za-z_]\w*)""")
+private val reference = Regex("""$LITERAL|\x24([A-Za-z_]\w*)""")
 
 /** Выделяет два операнда и оператор отношения. */
 private val condition = Regex("""(\S+?)\s*(<=|>=|==|!=|<>|=|<|>)\s*(\S+)""")
 
 /** Находит имена, которые можно заменить в операндах выходной команды. */
-private val operandSymbol = Regex("""\b[A-Z_]\w*\b""")
+private val operandSymbol = Regex("""$LITERAL|\b[A-Z_]\w*\b""")
 
 /** Выполняет директивы и накапливает результат и значения переменных одного сеанса. */
 internal class Expansion {
     /** Значения глобальных переменных текущего сеанса. */
     private val variables = mutableMapOf<String, Int>()
 
-    /** Сформированные строки выходного текста. */
-    private val output = mutableListOf<String>()
+    /** Фрагменты вывода содержат ссылки на имена меток до окончательной сборки текста. */
+    private val output = mutableListOf<CharSequence>()
 
     /** Резервирует имена на протяжении всего сеанса. */
     private val labelAllocator = LabelAllocator()
@@ -23,15 +23,11 @@ internal class Expansion {
     /** Суммарное число выполненных шагов внутри раскрываемых макросов. */
     private var expandedSteps = 0
 
-    /**
-     * Резервирует явные исходные метки до первого раскрытия.
-     *
-     * @param lines строки всего исходника.
-     */
-    fun reserveSourceLabels(lines: List<Line>) = labelAllocator.reserveSourceLabels(lines)
+    /** Учитывает явную метку в момент чтения её строки. */
+    fun reserveSourceLabel(name: String) = labelAllocator.reserveSourceLabel(name)
 
     /** Возвращает накопленный вывод со строками, разделёнными LF. */
-    fun result(): String = output.joinToString("\n")
+    fun result(): String = output.joinToString("")
 
     /** Возвращает снимок текущих значений глобальных переменных. */
     fun globals(): List<VariableSnapshot> = variables.map { (name, value) -> VariableSnapshot(name, value) }
@@ -50,7 +46,6 @@ internal class Expansion {
     ): Sequence<ProcessingEvent> =
         sequence {
             if (macro == null) {
-                checkForbiddenDirective(line)
                 if (line.op in setOf("VAR", "SET", "INC", "DEC")) {
                     change(line, emptyMap())
                 } else {
@@ -127,7 +122,7 @@ internal class Expansion {
         line: Line,
     ): String =
         reference.replace(text) { match ->
-            val key = match.groupValues[1]
+            val key = match.groups[1]?.value ?: return@replace match.value
             params[key] ?: variables[key]?.toString() ?: line.fail("Неизвестное имя $key")
         }
 
@@ -145,7 +140,7 @@ internal class Expansion {
         params: Map<String, String>,
         line: Line,
     ): Int {
-        val resolved = value(token, params, line)
+        val resolved = params[token] ?: value(token, params, line)
         return variables[resolved] ?: resolved.toIntOrNull() ?: line.fail("Ожидается целое число")
     }
 
@@ -210,14 +205,13 @@ internal class Expansion {
     private fun emit(
         line: Line,
         params: Map<String, String>,
-        labels: Map<String, String>,
+        labels: Map<String, CharSequence>,
     ) {
         val command = line.command
         val words = line.commandWords
         if (words.first() !in instructions && words.getOrNull(1) != "START") {
-            line.fail("Неизвестная команда или недопустимый макровызов")
+            line.fail("Макрос ${line.op} должен быть определён до вызова. Вызов до определения не поддерживается")
         }
-        /** Возвращает накопленный вывод со строками, разделёнными LF. */
         val result = value(command, params, line)
         val startAt =
             when {
@@ -231,9 +225,20 @@ internal class Expansion {
                 line.fail("Неверный операнд START")
             }
         }
-        val mnemonic = result.takeWhile { !it.isWhitespace() }
-        val rewritten = mnemonic + operandSymbol.replace(result.drop(mnemonic.length)) { labels[it.value] ?: it.value }
-        val prefix = line.label?.let { (labels[it] ?: it) + ": " }.orEmpty()
-        output.add(prefix + rewritten)
+        if (output.isNotEmpty()) output.add("\n")
+        line.label?.let {
+            output.add(labels[it] ?: it)
+            output.add(": ")
+        }
+        var start = 0
+        if (labels.isNotEmpty()) {
+            for (match in operandSymbol.findAll(result, line.mnemonic.length)) {
+                val label = labels[match.value] ?: continue
+                output.add(result.substring(start, match.range.first))
+                output.add(label)
+                start = match.range.last + 1
+            }
+        }
+        output.add(result.substring(start))
     }
 }

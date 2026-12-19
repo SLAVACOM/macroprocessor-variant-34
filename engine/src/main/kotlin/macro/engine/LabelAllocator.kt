@@ -8,13 +8,24 @@ internal class LabelAllocator {
     /** Порядковый номер следующего раскрытия, начиная с нуля. */
     private var nextExpansion = 0
 
-    /**
-     * Добавляет явные исходные метки в общий резерв имён.
-     *
-     * @param lines нормализованные строки исходника.
-     */
-    fun reserveSourceLabels(lines: List<Line>) {
-        lines.mapNotNullTo(reservedLabels) { it.label }
+    /** Все ссылки на автоматически созданную метку используют один объект имени. */
+    private val generated = mutableMapOf<String, GeneratedLabel>()
+
+    /** Сохраняет явную метку, при коллизии освобождает её имя без повторного чтения исходника. */
+    fun reserveSourceLabel(name: String) {
+        val label = generated.remove(name)
+        if (label != null) {
+            label.text.clear().append(uniqueLabel(label.base))
+            generated[label.text.toString()] = label
+        }
+        reservedLabels.add(name)
+    }
+
+    private fun allocate(base: String): CharSequence {
+        val name = uniqueLabel(base)
+        val label = GeneratedLabel(base, StringBuilder(name))
+        generated[name] = label
+        return label.text
     }
 
     /**
@@ -29,14 +40,14 @@ internal class LabelAllocator {
         macroName: String,
         body: List<Line>,
     ): ExpansionLabels {
-        val names = mutableMapOf<String, String>()
+        val names = mutableMapOf<String, CharSequence>()
         for (line in body) {
             val name = line.label ?: continue
             if (name in names) line.fail("Повтор метки")
-            names[name] = uniqueLabel("${name}_${macroName}_$nextExpansion")
+            names[name] = allocate("${name}_${macroName}_$nextExpansion")
         }
         nextExpansion++
-        return ExpansionLabels(names, ::uniqueLabel)
+        return ExpansionLabels(names, ::allocate)
     }
 
     /**
@@ -53,6 +64,11 @@ internal class LabelAllocator {
     }
 }
 
+private class GeneratedLabel(
+    val base: String,
+    val text: StringBuilder,
+)
+
 /**
  * Управляет именами меток в текущем раскрытии и вложенных циклах.
  *
@@ -60,14 +76,14 @@ internal class LabelAllocator {
  * @property allocate функция резервирования нового имени в сеансе.
  */
 internal class ExpansionLabels(
-    private val current: MutableMap<String, String>,
-    private val allocate: (String) -> String,
+    private val current: MutableMap<String, CharSequence>,
+    private val allocate: (String) -> CharSequence,
 ) {
     /** Действующие соответствия, используемые при формировании выходной строки. */
-    val names: Map<String, String> get() = current
+    val names: Map<String, CharSequence> get() = current
 
     /** Исходные соответствия для восстановления после каждого активного WHILE. */
-    private val initialByLoop = mutableMapOf<Int, Map<String, String>>()
+    private val initialByLoop = mutableMapOf<Int, Map<String, CharSequence>>()
 
     /**
      * Сохраняет карту имён при входе и выделяет новые имена для повторных итераций.
@@ -83,7 +99,7 @@ internal class ExpansionLabels(
         if (initial == null) {
             initialByLoop[loop] = labelNames.associateWith(current::getValue)
         } else {
-            for ((name, base) in initial) current[name] = allocate(base)
+            for ((name, base) in initial) current[name] = allocate(base.toString())
         }
     }
 

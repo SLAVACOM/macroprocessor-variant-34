@@ -155,6 +155,24 @@ class CompareModes {
     }
   }
 
+  static void checkSinglePass(Processor engine) throws Exception {
+    var session = engine.newSession();
+    String source = Files.readString(Path.of("examples/audit/21-generated-label-collision.asm"));
+    var steps = session.steps(source).iterator();
+    steps.next(); // MACRO ... MEND
+    steps.next(); // M
+    steps.next(); // L: NOP
+    steps.next(); // JMP L
+    require(session.getPass() == 1, "wrong pass");
+    require(session.result().equals("L_M_0: NOP\nJMP L_M_0"), "read a future label");
+    steps.next();
+    require(session.result().startsWith("L_M_0_1: NOP\nJMP L_M_0_1\n"), "first collision");
+    steps.next();
+    require(session.result().startsWith("L_M_0_2: NOP\nJMP L_M_0_2\n"), "second collision");
+    require(!steps.hasNext() && session.getPass() == 1, "extra pass");
+    System.out.println("OK single pass and late label collisions");
+  }
+
   /**
    * Выполняет проверку интерфейсов и сравнивает результаты всех входов из examples/audit.
    *
@@ -165,6 +183,7 @@ class CompareModes {
     String variant = args[0];
     checkCliKeys();
     Processor engine = MainKt.createProcessor();
+    checkSinglePass(engine);
     Path scratch = Files.createTempDirectory("macro audit ");
     Path output = scratch.resolve("actual result.asm");
     MainKt.main(new String[0]);
