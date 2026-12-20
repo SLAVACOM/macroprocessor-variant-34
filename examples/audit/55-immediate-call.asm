@@ -1,0 +1,9 @@
+M MACRO A=3
+ADD $A 1
+MEND
+M
+N MACRO
+NOP
+MEND
+N
+M A=7

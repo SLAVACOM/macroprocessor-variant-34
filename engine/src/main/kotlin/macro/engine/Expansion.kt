@@ -14,8 +14,8 @@ internal class Expansion {
     /** Значения глобальных переменных текущего сеанса. */
     private val variables = mutableMapOf<String, Int>()
 
-    /** Фрагменты вывода содержат ссылки на имена меток до окончательной сборки текста. */
-    private val output = mutableListOf<CharSequence>()
+    /** Текст и ссылки на метки в порядке выдачи. */
+    private val output = mutableListOf<OutputPart>()
 
     /** Резервирует имена на протяжении всего сеанса. */
     private val labelAllocator = LabelAllocator()
@@ -23,11 +23,19 @@ internal class Expansion {
     /** Суммарное число выполненных шагов внутри раскрываемых макросов. */
     private var expandedSteps = 0
 
-    /** Учитывает явную метку в момент чтения её строки. */
-    fun reserveSourceLabel(name: String) = labelAllocator.reserveSourceLabel(name)
+    private val globalsDeclared = mutableSetOf<String>()
+    private val references = mutableMapOf<LocalLabel, Line>()
+
+    /** Проверяем после всего вызова, чтобы разрешить переход вперёд. */
+    private fun validateTargets() {
+        for ((target, source) in references) {
+            if (!target.defined) source.fail("Не определена локальная метка ${target.text} в выбранной ветви или итерации")
+        }
+        references.clear()
+    }
 
     /** Возвращает накопленный вывод со строками, разделёнными LF. */
-    fun result(): String = output.joinToString("")
+    fun result(): String = output.joinToString("") { it.text }
 
     /** Возвращает снимок текущих значений глобальных переменных. */
     fun globals(): List<VariableSnapshot> = variables.map { (name, value) -> VariableSnapshot(name, value) }
@@ -56,7 +64,7 @@ internal class Expansion {
             }
             val args = bindings(line, line.words.drop(1))
             if (!macro.params.keys.containsAll(args.keys)) line.fail("Неизвестный параметр")
-            val labels = labelAllocator.forExpansion(line.op, macro.body)
+            val labels = labelAllocator.forExpansion(line.op, macro.labelNames)
             val jumps = macro.jumps
             val params = macro.params + args
             yield(LineProcessed(line.number))
@@ -105,6 +113,7 @@ internal class Expansion {
                     }
                 yield(LineProcessed(item.number))
             }
+            validateTargets()
         }
 
     /**
@@ -190,7 +199,12 @@ internal class Expansion {
             if (assign) {
                 number(line.words[2], params, line)
             } else {
-                variables.getValue(key) + (if (line.op == "INC") 1 else -1)
+                val current = variables.getValue(key)
+                val increment = line.op == "INC"
+                if ((increment && current == Int.MAX_VALUE) || (!increment && current == Int.MIN_VALUE)) {
+                    line.fail("Переполнение Int32 при " + line.op)
+                }
+                current + (if (increment) 1 else -1)
             }
     }
 
@@ -205,12 +219,12 @@ internal class Expansion {
     private fun emit(
         line: Line,
         params: Map<String, String>,
-        labels: Map<String, CharSequence>,
+        labels: Map<String, LocalLabel>,
     ) {
         val command = line.command
         val words = line.commandWords
         if (words.first() !in instructions && words.getOrNull(1) != "START") {
-            line.fail("Макрос ${line.op} должен быть определён до вызова. Вызов до определения не поддерживается")
+            line.fail("Неизвестная команда или недопустимый макровызов")
         }
         val result = value(command, params, line)
         val startAt =
@@ -225,20 +239,34 @@ internal class Expansion {
                 line.fail("Неверный операнд START")
             }
         }
-        if (output.isNotEmpty()) output.add("\n")
-        line.label?.let {
-            output.add(labels[it] ?: it)
-            output.add(": ")
-        }
-        var start = 0
-        if (labels.isNotEmpty()) {
-            for (match in operandSymbol.findAll(result, line.mnemonic.length)) {
-                val label = labels[match.value] ?: continue
-                output.add(result.substring(start, match.range.first))
-                output.add(label)
-                start = match.range.last + 1
+        if (output.isNotEmpty()) output.add(Plain("\n"))
+        line.label?.let { name ->
+            val local = labels[name]
+            if (local == null) {
+                if (!globalsDeclared.add(name)) line.fail("Повтор метки $name")
+                labelAllocator.reserve(name)
+                output.add(Plain(name))
+            } else {
+                if (local.defined) line.fail("Повтор метки ${local.text}")
+                local.defined = true
+                output.add(local)
             }
+            output.add(Plain(": "))
         }
-        output.add(result.substring(start))
+        var from = 0
+        val start = result.takeWhile { !it.isWhitespace() }.length
+        for (symbol in operandSymbol.findAll(result, start)) {
+            if (!identifier.matches(symbol.value)) continue
+            val target = labels[symbol.value]
+            if (target == null) {
+                labelAllocator.reserve(symbol.value)
+                continue
+            }
+            output.add(Plain(result.substring(from, symbol.range.first)))
+            output.add(target)
+            references.putIfAbsent(target, line)
+            from = symbol.range.last + 1
+        }
+        output.add(Plain(result.substring(from)))
     }
 }
