@@ -48,55 +48,41 @@ internal fun checkForbiddenDirective(line: Line) {
 /** Директивы макроязыка, допустимые внутри тела для этого варианта. */
 private val bodyDirectives = setOf("IF", "ELSE", "ENDIF", "WHILE", "ENDW", "VAR", "SET", "INC", "DEC")
 
-/**
- * Зарегистрированный макрос с проверенным телом и готовой картой переходов.
- *
- * @property params имена параметров и их значения по умолчанию.
- * @property body команды тела в исходном порядке.
- * @param declaredMacros имена макрозаголовков для диагностики запрещённых вызовов.
- * @throws IllegalStateException если тело содержит недопустимую команду или блок.
- */
+/** Собирается построчно. Доступ для вызовов открывается после проверки MEND. */
 internal class Definition(
-    val params: Map<String, String>,
-    val body: List<Line>,
-    declaredMacros: Set<String>,
+    val header: Line,
 ) {
-    /** Карта переходов с индексами команд в теле. */
-    val jumps = jumps(body)
+    val params = bindings(header, header.words.drop(2))
+    val body = mutableListOf<Line>()
+    val jumps = mutableMapOf<Int, Int>()
+    val labelNames = mutableSetOf<String>()
+    val loopLabelNames = mutableMapOf<Int, MutableList<String>>()
+    private val stack = mutableListOf<Int>()
 
-    /** Имена меток внутри каждого WHILE, сгруппированные по индексу блока. */
-    val loopLabelNames =
-        jumps.filterKeys { body[it].op == "WHILE" }.mapValues { (start, end) ->
-            body.subList(start + 1, end).mapNotNull { it.label }
-        }
-
-    init {
-        for (line in body) {
-            val command = line.mnemonic
-            when {
-                command in instructions || command in bodyDirectives -> Unit
-                command in declaredMacros -> line.fail("Вызов макроса $command внутри тела запрещён")
-                else -> line.fail("Неизвестная команда $command в теле макроса")
-            }
-        }
-    }
-}
-
-/**
- * Сопоставляет директивы управления с их границами с помощью стека.
- *
- * @param body строки тела в порядке исполнения.
- * @return переходы между индексами открывающих и завершающих директив.
- * @throws IllegalStateException при незакрытом блоке, лишней границе или нарушении вложенности.
- */
-private fun jumps(body: List<Line>): Map<Int, Int> {
-    val stack = mutableListOf<Int>()
-    val links = mutableMapOf<Int, Int>()
-    for ((i, line) in body.withIndex()) {
+    /** Проверяет текущую строку и сразу связывает очередную границу блока. */
+    fun append(line: Line) {
+        if (line.isDefinition) line.fail("Вложенное определение запрещено")
+        val i = body.size
+        val command = line.mnemonic
         checkForbiddenDirective(line)
+        if (command !in instructions && command !in bodyDirectives) {
+            if (identifier.matches(command) && command !in directives) {
+                line.fail("Вызов макроса $command внутри тела запрещён")
+            }
+            line.fail("Неизвестная команда $command в теле макроса")
+        }
+        if (command in bodyDirectives && line.label != null) line.fail("Метка перед директивой запрещена")
+        if (line.op in setOf("ELSE", "ENDIF", "ENDW") && line.code != line.op) {
+            line.fail("Лишний операнд директивы " + line.op)
+        }
+        line.label?.let { name ->
+            if (!labelNames.add(name)) line.fail("Повтор метки")
+            for (start in stack) loopLabelNames[start]?.add(name)
+        }
         when (line.op) {
             "IF", "WHILE" -> {
                 stack.add(i)
+                if (line.op == "WHILE") loopLabelNames[i] = mutableListOf()
             }
 
             "ELSE", "ENDIF", "ENDW" -> {
@@ -108,12 +94,16 @@ private fun jumps(body: List<Line>): Map<Int, Int> {
                         else -> setOf("WHILE")
                     }
                 if (body[start].op !in expected) line.fail("Нарушена вложенность")
-                links[start] = i
+                jumps[start] = i
                 if (line.op == "ELSE") stack.add(i)
-                if (line.op == "ENDW") links[i] = start
+                if (line.op == "ENDW") jumps[i] = start
             }
         }
+        body.add(line)
     }
-    if (stack.isNotEmpty()) body[stack.last()].fail("Незакрытый блок")
-    return links
+
+    /** На MEND достаточно проверить вершину стека. */
+    fun finish() {
+        if (stack.isNotEmpty()) body[stack.last()].fail("Незакрытый блок")
+    }
 }

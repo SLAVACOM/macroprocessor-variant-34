@@ -155,6 +155,68 @@ class CompareModes {
     }
   }
 
+  /** Источник запрещает даже проверку наличия следующей строки до разрешения теста. */
+  static final class Feed implements java.util.Iterator<String> {
+    final String[] rows;
+    int limit, read;
+
+    Feed(String... rows) {
+      this.rows = rows;
+    }
+
+    public boolean hasNext() {
+      require(read < limit, "requested a future line after " + read);
+      return read < rows.length;
+    }
+
+    public String next() {
+      require(read < limit && read < rows.length, "read ahead");
+      return rows[read++];
+    }
+  }
+
+  static void checkStreaming(Processor engine) {
+    var feed =
+        new Feed("NOP", "M MACRO", "JMP L", "L: NOP", "MEND", "M", "L_M_0: RET", "BYTE C'broken");
+    var session = engine.newSession();
+    var events = session.steps(feed).iterator();
+    int[] origins = {1, 2, 3, 4, 5, 6, 3, 4, 7};
+    int[] consumed = {1, 2, 3, 4, 5, 6, 6, 6, 7};
+    for (int i = 0; i < origins.length; i++) {
+      feed.limit = consumed[i];
+      var event = events.next();
+      require(event.getSourceLine() == origins[i] && feed.read == consumed[i], "event " + i);
+      require(session.definitions().size() == (i < 4 ? 0 : 1), "registration at MEND");
+      if (i == 0) require(session.result().equals("NOP"), "first output");
+      if (i == 7) require(session.result().equals("NOP\nJMP L_M_0\nL_M_0: NOP"), "first binding");
+      if (i == 8)
+        require(
+            session.result().equals("NOP\nJMP L_M_0_1\nL_M_0_1: NOP\nL_M_0: RET"),
+            "late collision");
+    }
+    feed.limit++;
+    try {
+      events.hasNext();
+      throw new AssertionError("invalid tail accepted");
+    } catch (IllegalStateException ex) {
+      require(ex.getMessage().startsWith("Строка 8: Не закрыта кавычка"), "late diagnostic");
+    }
+    var stop = new Feed("INC X", "BYTE C'broken");
+    stop.limit = 1;
+    try {
+      engine.process(stop);
+      throw new AssertionError("missing variable accepted");
+    } catch (IllegalStateException ex) {
+      require(
+          stop.read == 1 && ex.getMessage().startsWith("Строка 1: Необъявленная переменная"),
+          "early stop");
+    }
+    var once = new Feed("M MACRO", "NOP", "MEND", "M", "M");
+    once.limit = once.rows.length + 1;
+    require(engine.process(once).equals("NOP\nNOP") && once.read == 5, "single-use input");
+    System.out.println("OK streaming: read limits, MEND, expansion, late name, first error, EOF");
+  }
+
   /**
    * Выполняет проверку интерфейсов и сравнивает результаты всех входов из examples/audit.
    *
@@ -165,6 +227,7 @@ class CompareModes {
     String variant = args[0];
     checkCliKeys();
     Processor engine = MainKt.createProcessor();
+    checkStreaming(engine);
     Path scratch = Files.createTempDirectory("macro audit ");
     Path output = scratch.resolve("actual result.asm");
     MainKt.main(new String[0]);
@@ -177,22 +240,32 @@ class CompareModes {
           checkHelp(frame[0], variant);
           press("Следующий шаг");
         });
-    if (variant.equals("38")) {
-      SwingUtilities.invokeAndWait(() -> press("До конца прохода"));
-      awaitEditor();
-      SwingUtilities.invokeAndWait(
-          () -> {
-            require(area(false).getText().isEmpty(), "pass 1 emitted code");
-            require(
-                controls.stream().anyMatch(c -> c instanceof JTable t && t.getRowCount() > 1),
-                "macro table empty");
-            press("До конца прохода");
-          });
-      awaitEditor();
-      String demoOutput = normalized(Files.readString(Path.of("examples/result.asm")));
-      SwingUtilities.invokeAndWait(
-          () -> require(normalized(area(false).getText()).equals(demoOutput), "pass 2 output"));
-    }
+    SwingUtilities.invokeAndWait(
+        () -> {
+          area(true).setText("NOP\nBYTE C'broken");
+          press("Следующий шаг");
+          require(area(false).getText().equals("NOP"), "GUI read ahead");
+          press("Следующий шаг");
+          require(
+              controls.stream()
+                  .anyMatch(
+                      c ->
+                          c instanceof JLabel l
+                              && l.getText() != null
+                              && l.getText().startsWith("Строка 2: Не закрыта кавычка")),
+              "GUI delayed error");
+          area(true).setText("M MACRO\nNOP\nMEND\nM");
+          press("Следующий шаг");
+          press("Следующий шаг");
+          require(
+              controls.stream().noneMatch(c -> c instanceof JTable t && t.getRowCount() > 0),
+              "early GUI registration");
+          press("Следующий шаг");
+          require(
+              controls.stream().anyMatch(c -> c instanceof JTable t && t.getRowCount() > 0),
+              "GUI registration at MEND");
+        });
+    System.out.println("OK GUI step, MEND and delayed error");
     SwingUtilities.invokeAndWait(
         () -> {
           press("Заново");
@@ -205,6 +278,48 @@ class CompareModes {
     Path custom = scratch.resolve("gui input.asm");
     Files.writeString(custom, "NOP\n");
     SwingUtilities.invokeAndWait(() -> choose("Открыть файл…", custom).stop());
+    // Исходный файл должен сохраниться даже при ошибочном выборе пути в диалоге.
+    var original = Files.readString(custom);
+    var samePath =
+        new ProcessBuilder(
+                Path.of(System.getProperty("java.home"), "bin", "java").toString(),
+                "-Dfile.encoding=UTF-8",
+                "-Dstderr.encoding=UTF-8",
+                "-cp",
+                System.getProperty("java.class.path"),
+                "MainKt",
+                "-input_file",
+                custom.toString(),
+                "-output_file",
+                custom.toString())
+            .redirectErrorStream(true)
+            .start();
+    require(
+        samePath.waitFor(10, TimeUnit.SECONDS)
+            && samePath.exitValue() == 1
+            && new String(
+                    samePath.getInputStream().readAllBytes(),
+                    java.nio.charset.StandardCharsets.UTF_8)
+                .contains("другой файл")
+            && Files.readString(custom).equals(original),
+        "same CLI path");
+    javax.swing.Timer[] protect = new javax.swing.Timer[1];
+    SwingUtilities.invokeAndWait(() -> protect[0] = choose("Сохранить результат", custom));
+    awaitEditor();
+    SwingUtilities.invokeAndWait(
+        () -> {
+          protect[0].stop();
+          require(
+              controls.stream()
+                  .anyMatch(
+                      c ->
+                          c instanceof JLabel l
+                              && l.getText() != null
+                              && l.getText().contains("другой файл")),
+              "same GUI path");
+        });
+    require(Files.readString(custom).equals(original), "input preserved");
+    System.out.println("OK same path CLI and GUI");
     var picker =
         controls.stream()
             .filter(c -> c instanceof JComboBox<?>)

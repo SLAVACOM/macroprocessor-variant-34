@@ -1,6 +1,6 @@
 package macro.engine
 
-/** Раскрывает макросы за один последовательный проход с предварительным объявлением. */
+/** Раскрывает макросы за один последовательный проход с регистрацией на MEND. */
 class SinglePassProcessor : Processor {
     /** Создаёт новый сеанс с отдельными таблицами и результатом. */
     override fun newSession(): ProcessingSession = Session()
@@ -11,8 +11,7 @@ private class Session : ProcessingSession {
     /** Таблица определений, индексированная нормализованным именем. */
     private val macros = mutableMapOf<String, Definition>()
 
-    /** Имена из заголовков MACRO для диагностики. Регистрация по-прежнему выполняется по ходу прохода. */
-    private var declaredMacros = emptySet<String>()
+    private var started = false
 
     /** Исполнитель директив и генератор результата текущего запуска. */
     private val expansion = Expansion()
@@ -33,74 +32,49 @@ private class Session : ProcessingSession {
     /** Возвращает снимок текущих значений глобальных переменных. */
     override fun globals() = expansion.globals()
 
-    /**
-     * Продвигает один проход по исходнику и раскрывает вызовы после регистрации определений.
-     *
-     * @param source полный исходный текст программы.
-     * @return события чтения определений, команд и раскрываемых строк.
-     */
-    override fun steps(source: String): Sequence<ProcessingEvent> =
-        sequence {
-            val lines = readLines(source)
-            expansion.reserveSourceLabels(lines)
-            declaredMacros =
-                lines
-                    .asSequence()
-                    .filter { it.isDefinition }
-                    .map { it.op }
-                    .filter { identifier.matches(it) && it !in directives && it !in instructions }
-                    .toSet()
-            var i = 0
-            while (i < lines.size) {
-                val line = lines[i]
-                if (line.isDefinition) {
-                    i = define(lines, i)
-                    yield(DefinitionRegistered(line.number))
-                } else {
-                    val macro = macros[line.op]
-                    if (macro == null && line.op in declaredMacros) {
-                        line.fail("Макрос ${line.op} должен быть определён до вызова")
+    /** Запрашивает одну строку и завершает её обработку до чтения следующей. */
+    override fun steps(lines: Iterator<String>): Sequence<ProcessingEvent> =
+        sequence<ProcessingEvent> {
+            check(!started) { "Для нового запуска создайте новый сеанс" }
+            started = true
+            var active: Definition? = null
+            var number = 0
+            while (lines.hasNext()) {
+                val line = parseLine(lines.next(), ++number) ?: continue
+                val current = active
+                when {
+                    current != null -> {
+                        if (line.code == "MEND") {
+                            current.finish()
+                            macros[current.header.op] = current
+                            active = null
+                            yield(DefinitionRegistered(number))
+                        } else {
+                            current.append(line)
+                            yield(LineProcessed(number))
+                        }
                     }
-                    yieldAll(expansion.process(line, macro))
-                    i++
+
+                    line.isDefinition -> {
+                        val name = line.op
+                        if (!identifier.matches(name) || name in macros || name in directives || name in instructions) {
+                            line.fail("Недопустимое или повторное имя макроса")
+                        }
+                        active = Definition(line)
+                        yield(LineProcessed(number))
+                    }
+
+                    else -> {
+                        val macro = macros[line.op]
+                        if (macro == null && line.op !in directives && line.op !in instructions &&
+                            identifier.matches(line.op) && line.words.getOrNull(1) != "START"
+                        ) {
+                            line.fail("Макрос ${line.op} должен быть определён до вызова")
+                        }
+                        yieldAll(expansion.process(line, macro))
+                    }
                 }
             }
-        }
-
-    /**
-     * Регистрирует определение, начинающееся на позиции [start].
-     *
-     * @param lines нормализованные строки программы.
-     * @param start индекс строки заголовка в [lines].
-     * @return индекс первой строки после соответствующего MEND.
-     * @throws IllegalStateException если заголовок или тело содержат ошибку.
-     */
-    private fun define(
-        lines: List<Line>,
-        start: Int,
-    ): Int {
-        val header = lines[start]
-        val name = header.op
-        if (!identifier.matches(name) || name in macros || name in directives || name in instructions) {
-            header.fail("Недопустимое или повторное имя макроса")
-        }
-        val params = bindings(header, header.words.drop(2))
-        val body = mutableListOf<Line>()
-        var i = start + 1
-        while (i < lines.size) {
-            val line = lines[i]
-            if (line.code == "MEND") {
-                if (name in macros) header.fail("Повторное определение")
-                macros[name] = Definition(params, body, declaredMacros)
-                return i + 1
-            }
-            if (line.isDefinition) {
-                line.fail("Вложенное определение запрещено")
-            } else {
-                body.add(line)
-                i++
-            }
-        }
-        header.fail("Отсутствует MEND")
-    }
+            active?.header?.fail("Отсутствует MEND")
+        }.constrainOnce()
 }

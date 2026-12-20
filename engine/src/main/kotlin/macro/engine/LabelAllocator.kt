@@ -1,55 +1,52 @@
 package macro.engine
 
-/** Резервирует исходные имена и выделяет уникальные имена меток на весь сеанс. */
-internal class LabelAllocator {
-    /** Исходные и уже выделенные имена, которые нельзя использовать повторно. */
-    private val reservedLabels = mutableSetOf<String>()
+/** Фрагмент вывода. Имя локальной метки разделяют её определение и все ссылки. */
+internal sealed interface OutputPart {
+    val text: String
+}
 
-    /** Порядковый номер следующего раскрытия, начиная с нуля. */
+internal class Plain(
+    override val text: String,
+) : OutputPart
+
+/** Идентичность метки сохраняется и при смене её печатного имени. */
+internal class LocalLabel(
+    val base: String,
+) : OutputPart {
+    override var text = base
+    var suffix = 0
+    var defined = false
+}
+
+/** Разрешает совпадения имён по мере поступления команд. */
+internal class LabelAllocator {
+    private val reserved = mutableSetOf<String>()
+    private val assigned = mutableMapOf<String, LocalLabel>()
     private var nextExpansion = 0
 
-    /**
-     * Добавляет явные исходные метки в общий резерв имён.
-     *
-     * @param lines нормализованные строки исходника.
-     */
-    fun reserveSourceLabels(lines: List<Line>) {
-        lines.mapNotNullTo(reservedLabels) { it.label }
+    /** Приоритет имеет внешнее имя. Меняется только объект занятой локальной метки. */
+    fun reserve(name: String) {
+        if (reserved.add(name)) assigned.remove(name)?.let(::place)
     }
 
-    /**
-     * Выделяет имена меток для очередного вызова макроса.
-     *
-     * @param macroName имя вызываемого макроса.
-     * @param body строки его тела.
-     * @return контекст локальных меток для раскрытия и его циклов.
-     * @throws IllegalStateException если две строки тела объявляют одинаковую метку.
-     */
+    private fun place(label: LocalLabel) {
+        while (label.text in reserved || label.text in assigned) {
+            label.suffix++
+            label.text = "${label.base}_${label.suffix}"
+        }
+        assigned[label.text] = label
+    }
+
+    private fun allocate(base: String) = LocalLabel(base).also(::place)
+
+    /** Имена тела уже собраны при чтении определения. */
     fun forExpansion(
         macroName: String,
-        body: List<Line>,
+        names: Set<String>,
     ): ExpansionLabels {
-        val names = mutableMapOf<String, String>()
-        for (line in body) {
-            val name = line.label ?: continue
-            if (name in names) line.fail("Повтор метки")
-            names[name] = uniqueLabel("${name}_${macroName}_$nextExpansion")
-        }
-        nextExpansion++
-        return ExpansionLabels(names, ::uniqueLabel)
-    }
-
-    /**
-     * Выбирает и резервирует первое свободное имя, при необходимости с числовым суффиксом.
-     *
-     * @param base предпочтительное имя.
-     * @return зарезервированное имя.
-     */
-    private fun uniqueLabel(base: String): String {
-        var candidate = base
-        var suffix = 1
-        while (!reservedLabels.add(candidate)) candidate = "${base}_${suffix++}"
-        return candidate
+        val index = nextExpansion++
+        val current = names.associateWithTo(mutableMapOf()) { allocate("${it}_${macroName}_$index") }
+        return ExpansionLabels(current, ::allocate)
     }
 }
 
@@ -60,14 +57,14 @@ internal class LabelAllocator {
  * @property allocate функция резервирования нового имени в сеансе.
  */
 internal class ExpansionLabels(
-    private val current: MutableMap<String, String>,
-    private val allocate: (String) -> String,
+    private val current: MutableMap<String, LocalLabel>,
+    private val allocate: (String) -> LocalLabel,
 ) {
     /** Действующие соответствия, используемые при формировании выходной строки. */
-    val names: Map<String, String> get() = current
+    val names: Map<String, LocalLabel> get() = current
 
     /** Исходные соответствия для восстановления после каждого активного WHILE. */
-    private val initialByLoop = mutableMapOf<Int, Map<String, String>>()
+    private val initialByLoop = mutableMapOf<Int, Map<String, LocalLabel>>()
 
     /**
      * Сохраняет карту имён при входе и выделяет новые имена для повторных итераций.
@@ -83,7 +80,7 @@ internal class ExpansionLabels(
         if (initial == null) {
             initialByLoop[loop] = labelNames.associateWith(current::getValue)
         } else {
-            for ((name, base) in initial) current[name] = allocate(base)
+            for ((name, base) in initial) current[name] = allocate(base.text)
         }
     }
 

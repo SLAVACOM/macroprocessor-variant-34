@@ -1,0 +1,3 @@
+M MACRO
+ENDW
+BYTE C'broken
