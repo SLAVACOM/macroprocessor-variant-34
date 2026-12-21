@@ -1,4 +1,5 @@
 import java.awt.*;
+import java.awt.event.KeyEvent;
 import java.nio.file.*;
 import java.util.ArrayList;
 import java.util.List;
@@ -24,6 +25,19 @@ class CompareModes {
     button(title).doClick(0);
   }
 
+  static void checkMacShortcut(String stroke) {
+    var key = KeyStroke.getKeyStroke(stroke);
+    var event =
+        new KeyEvent(
+            area(true),
+            KeyEvent.KEY_PRESSED,
+            System.currentTimeMillis(),
+            key.getModifiers(),
+            key.getKeyCode(),
+            KeyEvent.CHAR_UNDEFINED);
+    require(SwingUtilities.processKeyBindings(event), "missing shortcut " + stroke);
+  }
+
   static JButton button(String title) {
     return controls.stream()
         .filter(c -> c instanceof JButton b && title.equals(b.getText()))
@@ -32,11 +46,24 @@ class CompareModes {
         .orElseThrow();
   }
 
+  static void checkProgress(int current, int total) {
+    var bar =
+        controls.stream()
+            .filter(JProgressBar.class::isInstance)
+            .map(JProgressBar.class::cast)
+            .findFirst()
+            .orElseThrow();
+    require(bar.isShowing() && !bar.getVisibleRect().isEmpty(), "progress bar hidden");
+    require(
+        bar.getValue() == current && bar.getMaximum() == Math.max(total, 1),
+        "progress " + bar.getValue() + "/" + bar.getMaximum());
+  }
+
   static void awaitEditor() throws Exception {
     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15);
     boolean[] ready = {false};
     do {
-      SwingUtilities.invokeAndWait(() -> ready[0] = button("Раскрыть макросы").isEnabled());
+      SwingUtilities.invokeAndWait(() -> ready[0] = button("Полный проход").isEnabled());
       if (ready[0]) return;
       Thread.sleep(25);
     } while (System.nanoTime() < deadline);
@@ -258,15 +285,38 @@ class CompareModes {
           frame[0] = (JFrame) Frame.getFrames()[0];
           require(frame[0].isShowing() && frame[0].getTitle().endsWith(variant), "GUI startup");
           collect(frame[0]);
+          var fullPass = button("Полный проход");
+          require(
+              fullPass.getVisibleRect().equals(new Rectangle(fullPass.getSize())),
+              "full pass button must be visible");
           checkHelp(frame[0], variant);
+          checkProgress(0, 17);
+          if (System.getProperty("os.name").startsWith("Mac")) {
+            checkMacShortcut("F7");
+            checkProgress(1, 17);
+            checkMacShortcut("meta R");
+            checkProgress(0, 17);
+            checkMacShortcut("meta ENTER");
+          }
+        });
+    awaitEditor();
+    SwingUtilities.invokeAndWait(
+        () -> {
+          if (System.getProperty("os.name").startsWith("Mac")) {
+            checkProgress(17, 17);
+            press("Заново");
+          }
           press("Следующий шаг");
+          checkProgress(1, 17);
         });
     SwingUtilities.invokeAndWait(
         () -> {
           area(true).setText("NOP\nBYTE C'broken");
+          checkProgress(0, 2);
           press("Следующий шаг");
           require(area(false).getText().equals("NOP"), "GUI read ahead");
           press("Следующий шаг");
+          checkProgress(1, 2);
           require(
               controls.stream()
                   .anyMatch(
@@ -285,15 +335,24 @@ class CompareModes {
           require(
               controls.stream().anyMatch(c -> c instanceof JTable t && t.getRowCount() > 0),
               "GUI registration at MEND");
+          checkProgress(3, 4);
+          press("Следующий шаг");
+          press("Следующий шаг");
+          checkProgress(3, 4);
+          press("Полный проход");
         });
-    System.out.println("OK GUI step, MEND and delayed error");
+    awaitEditor();
     SwingUtilities.invokeAndWait(
         () -> {
+          require(area(false).getText().equals("NOP"), "full pass after stepping");
+          checkProgress(4, 4);
           press("Заново");
+          checkProgress(0, 4);
           require(
               controls.stream().noneMatch(c -> c instanceof JTable t && t.getRowCount() > 0),
               "reset");
         });
+    System.out.println("OK GUI step, full pass, progress, MEND and delayed error");
     Path demo = Path.of("src/main/resources/demo.asm");
     Path saved = scratch.resolve("gui saved.asm");
     Path custom = scratch.resolve("gui input.asm");
@@ -366,9 +425,8 @@ class CompareModes {
             require(area(false).getText().isEmpty(), "example resets the result");
           }
           picker.setSelectedIndex(1);
-          press("Раскрыть макросы");
-          require(
-              !button("Раскрыть макросы").isEnabled(), "processing should run in the background");
+          press("Полный проход");
+          require(!button("Полный проход").isEnabled(), "processing should run in the background");
           require(!picker.isEnabled(), "examples disabled during processing");
         });
     awaitEditor();
@@ -439,7 +497,7 @@ class CompareModes {
         SwingUtilities.invokeAndWait(
             () -> {
               area(true).setText(source);
-              press("Раскрыть макросы");
+              press("Полный проход");
             });
         awaitEditor();
         SwingUtilities.invokeAndWait(

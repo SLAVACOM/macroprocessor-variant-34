@@ -1,12 +1,18 @@
 import macro.engine.ProcessingEvent
 import macro.engine.Processor
 import java.awt.BorderLayout
+import java.awt.Color
 import java.awt.Dimension
+import java.awt.FlowLayout
+import java.awt.GraphicsEnvironment
+import java.awt.GridLayout
+import java.awt.event.ComponentAdapter
+import java.awt.event.ComponentEvent
 import java.io.File
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.atomic.AtomicInteger
 import javax.swing.AbstractAction
 import javax.swing.BorderFactory
-import javax.swing.JButton
 import javax.swing.JComboBox
 import javax.swing.JComponent
 import javax.swing.JFileChooser
@@ -14,11 +20,15 @@ import javax.swing.JFrame
 import javax.swing.JLabel
 import javax.swing.JOptionPane
 import javax.swing.JPanel
+import javax.swing.JProgressBar
 import javax.swing.JScrollPane
+import javax.swing.JSplitPane
 import javax.swing.JTable
 import javax.swing.JTextArea
 import javax.swing.KeyStroke
 import javax.swing.SwingWorker
+import javax.swing.Timer
+import javax.swing.text.DefaultHighlighter
 
 /**
  * Открывает редактор и отображает состояние пошагового сеанса макрообработки.
@@ -30,24 +40,11 @@ fun window(processor: Processor) {
     val frame = JFrame("Макропроцессор · вариант 34")
     val source = JTextArea(Processor::class.java.getResource("/demo.asm")!!.readText())
     val result = JTextArea().apply { isEditable = false }
-    val mono = java.awt.Font("Monospaced", java.awt.Font.PLAIN, 14)
-    source.font = mono
-    result.font = mono
-
-    /**
-     * Создаёт панель с рамкой и заголовком.
-     *
-     * @param title заголовок рамки.
-     * @param child содержимое панели.
-     * @return готовая панель.
-     */
-    fun panel(
-        title: String,
-        child: JComponent,
-    ) = JPanel(BorderLayout()).apply {
-        border = BorderFactory.createTitledBorder(title)
-        add(child)
-    }
+    val sourceName = JLabel("demo.asm")
+    val outputSize = JLabel("Строк: 0")
+    val macroCount = JLabel("0")
+    val variableCount = JLabel("0")
+    val lineHighlight = DefaultHighlighter.DefaultHighlightPainter(Color(0xDCEEFF))
 
     /**
      * Создаёт таблицу с нередактируемыми ячейками.
@@ -72,7 +69,6 @@ fun window(processor: Processor) {
             },
         ).apply {
             fillsViewportHeight = true
-            rowHeight = 22
         }
     val macros = table("Определение", "Строка тела")
     val variables = table("Имя", "Значение")
@@ -91,8 +87,47 @@ fun window(processor: Processor) {
         model.rowCount = 0
         rows.forEach { model.addRow(it.toTypedArray()) }
     }
-    val status = JLabel("Готов к обработке")
-    val tools = JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT))
+    val status =
+        JLabel("Готов к обработке").apply {
+            foreground = muted
+            addPropertyChangeListener("text") { toolTipText = text }
+        }
+    val progress = JProgressBar()
+    val progressText =
+        JLabel().apply {
+            labelFor = progress
+            foreground = muted
+            font = font.deriveFont(12f)
+        }
+    val processed = AtomicInteger()
+    val progressBar =
+        JPanel(BorderLayout(12, 0)).apply {
+            add(progress, BorderLayout.CENTER)
+            add(progressText, BorderLayout.EAST)
+        }
+    val footer =
+        JPanel(BorderLayout(0, 4)).apply {
+            border = BorderFactory.createEmptyBorder(9, 17, 12, 17)
+            background = canvas
+            progressBar.isOpaque = false
+            progressBar.preferredSize = Dimension(412, 22)
+            add(status, BorderLayout.CENTER)
+            add(progressBar, BorderLayout.EAST)
+        }
+
+    var total = source.programLineCount()
+
+    /** Все изменения компонентов выполняются в потоке событий Swing. */
+    fun updateProgress() {
+        val count = processed.get()
+        val percent = if (total == 0) 0 else (count * 100L / total).toInt()
+        progress.maximum = total.coerceAtLeast(1)
+        progress.value = count
+        progressText.text = "Обработано строк: $count из $total ($percent%)"
+    }
+    updateProgress()
+    val progressTimer = Timer(50) { updateProgress() }
+    val tools = JPanel(FlowLayout(FlowLayout.LEFT, 7, 0)).apply { isOpaque = false }
 
     val examples =
         mapOf(
@@ -104,8 +139,10 @@ fun window(processor: Processor) {
         )
     val examplePicker = JComboBox((listOf("Выберите пример…") + examples.keys).toTypedArray())
     val exampleBar =
-        JPanel(java.awt.FlowLayout(java.awt.FlowLayout.LEFT)).apply {
-            add(JLabel("Готовые примеры").apply { labelFor = examplePicker })
+        JPanel(FlowLayout(FlowLayout.RIGHT, 7, 0)).apply {
+            isOpaque = false
+            examplePicker.accessibleContext.accessibleName = "Готовые примеры"
+            examplePicker.toolTipText = "Готовые примеры"
             add(examplePicker)
         }
 
@@ -116,13 +153,16 @@ fun window(processor: Processor) {
      * Добавляет кнопку на панель и в список блокируемых элементов.
      *
      * @param title текст на кнопке.
+     * @param bar панель для размещения кнопки.
      * @param action действие, выполняемое при нажатии.
      * @return зарегистрированная кнопка.
      */
     fun button(
         title: String,
+        bar: JPanel = tools,
+        primary: Boolean = false,
         action: () -> Unit,
-    ) = JButton(title).apply {
+    ) = EditorButton(title, primary).apply {
         addActionListener {
             try {
                 action()
@@ -130,7 +170,7 @@ fun window(processor: Processor) {
                 status.text = e.message
             }
         }
-        tools.add(this)
+        bar.add(this)
         editingControls.add(this)
     }
     val chooser = JFileChooser()
@@ -152,11 +192,18 @@ fun window(processor: Processor) {
         iterator = null
         completed = false
         failed = false
+        total = source.programLineCount()
+        processed.set(0)
+        updateProgress()
+        source.highlighter.removeAllHighlights()
+        status.foreground = muted
+        macroCount.text = "0"
+        variableCount.text = "0"
+        outputSize.text = "Строк: 0"
         result.text = ""
         showRows(macros, emptyList())
         showRows(variables, emptyList())
         status.text = "Готов к обработке"
-        source.select(0, 0)
     }
 
     /**
@@ -178,6 +225,8 @@ fun window(processor: Processor) {
 
             /** Передаёт результат в поток событий и снимает блокировку редактора. */
             override fun done() {
+                progressTimer.stop()
+                updateProgress()
                 try {
                     finish(get())
                 } catch (e: ExecutionException) {
@@ -206,6 +255,7 @@ fun window(processor: Processor) {
             return
         }
         val cursor = iterator ?: session.steps(source.text).iterator().also { iterator = it }
+        val lineCount = total
         var event: ProcessingEvent? = null
 
         /**
@@ -218,9 +268,14 @@ fun window(processor: Processor) {
                 do {
                     if (!cursor.hasNext()) {
                         completed = true
+                        processed.set(lineCount)
                         break
                     }
-                    event = cursor.next()
+                    val next = cursor.next()
+                    event = next
+                    // Шаги тела возвращаются к ранним строкам. Последний вызов ещё может завершиться ошибкой.
+                    val reached = next.sourceLine.coerceAtMost((lineCount - 1).coerceAtLeast(0))
+                    if (reached > processed.get()) processed.set(reached)
                 } while (!single)
                 null
             } catch (e: Exception) {
@@ -236,25 +291,49 @@ fun window(processor: Processor) {
         fun display(error: Exception?) {
             failed = error != null
             val line = event?.sourceLine
+            status.foreground =
+                when {
+                    error != null -> Color(0xB42318)
+                    completed -> Color(0x167047)
+                    else -> ink
+                }
             status.text =
                 when {
                     error != null -> error.message
                     completed -> "Обработка завершена · вариант 34"
                     else -> "Проход ${session.pass} · строка $line"
                 }
+            val definitions = session.definitions()
+            macroCount.text = definitions.size.toString()
             showRows(
                 macros,
-                session.definitions().flatMap { definition ->
+                definitions.flatMap { definition ->
                     definition.body.ifEmpty { listOf("") }.mapIndexed { i, text -> listOf(if (i == 0) definition.header else "", text) }
                 },
             )
             showRows(variables, session.globals().map { listOf(it.name, it.value.toString()) })
+            variableCount.text = variables.rowCount.toString()
             result.text = session.result()
-            if (line != null) source.select(source.getLineStartOffset(line - 1), source.getLineEndOffset(line - 1))
+            val rows = result.programLineCount()
+            outputSize.text = "Строк: $rows"
+            result.caretPosition = if (completed) 0 else result.document.length
+            source.highlighter.removeAllHighlights()
+            if (line != null && !completed) {
+                val start = source.getLineStartOffset(line - 1)
+                source.highlighter.addHighlight(start, source.getLineEndOffset(line - 1), lineHighlight)
+                source.caretPosition = start
+            }
             if (completed && !failed) after?.invoke(result.text)
         }
 
-        if (single) display(consume()) else inBackground(::consume, ::display)
+        if (single) {
+            display(consume())
+            updateProgress()
+        } else {
+            status.text = "Выполняется полный проход…"
+            progressTimer.start()
+            inBackground(::consume, ::display)
+        }
     }
     source.document.addDocumentListener(
         object : javax.swing.event.DocumentListener {
@@ -287,6 +366,8 @@ fun window(processor: Processor) {
             val resource = checkNotNull(Processor::class.java.getResource(path)) { "Не удалось открыть пример «$title»" }
             source.text = resource.readText()
             openedFile = null
+            sourceName.text = path.substringAfterLast('/')
+            source.caretPosition = 0
             status.text = "Загружен пример «$title»"
         } catch (e: Exception) {
             status.text = e.message ?: "Не удалось открыть пример «$title»"
@@ -294,35 +375,42 @@ fun window(processor: Processor) {
             examplePicker.selectedIndex = 0
         }
     }
-    button("Открыть файл…") {
-        if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) {
-            source.text = chooser.selectedFile.readText().removePrefix("\uFEFF")
-            openedFile = chooser.selectedFile
+    val open =
+        button("Открыть файл…", exampleBar) {
+            if (chooser.showOpenDialog(frame) == JFileChooser.APPROVE_OPTION) {
+                source.text = chooser.selectedFile.readText().removePrefix("\uFEFF")
+                openedFile = chooser.selectedFile
+                sourceName.text = chooser.selectedFile.name
+                source.caretPosition = 0
+            }
         }
-    }
-    button("Следующий шаг") { advance(true) }
-
-    button("Раскрыть макросы") { advance(false) }
-    button("Заново") { reset() }
-    button("Сохранить результат") {
-        advance(false) { expanded ->
-            if (chooser.showSaveDialog(frame) == JFileChooser.APPROVE_OPTION) {
-                val file = chooser.selectedFile
-                checkDestination(openedFile, file)
-                if (!file.exists() ||
-                    JOptionPane.showConfirmDialog(
-                        frame,
-                        "Заменить содержимое файла " + file.name + "?",
-                        "Сохранение результата",
-                        JOptionPane.YES_NO_OPTION,
-                    ) == JOptionPane.YES_OPTION
-                ) {
-                    file.writeText(expanded + "\n")
-                    status.text = "Результат сохранён"
+    val run =
+        button("Полный проход", primary = true) { advance(false) }.apply {
+            toolTipText = "Раскрыть макросы до конца с текущего шага"
+        }
+    val step = button("Следующий шаг") { advance(true) }
+    val restart = button("Заново") { reset() }
+    val save =
+        button("Сохранить результат", exampleBar) {
+            advance(false) { expanded ->
+                if (chooser.showSaveDialog(frame) == JFileChooser.APPROVE_OPTION) {
+                    val file = chooser.selectedFile
+                    checkDestination(openedFile, file)
+                    if (!file.exists() ||
+                        JOptionPane.showConfirmDialog(
+                            frame,
+                            "Заменить содержимое файла " + file.name + "?",
+                            "Сохранение результата",
+                            JOptionPane.YES_NO_OPTION,
+                        ) == JOptionPane.YES_OPTION
+                    ) {
+                        file.writeText(expanded + "\n")
+                        status.text = "Результат сохранён"
+                    }
                 }
             }
         }
-    }
+
     /** Действие открытия встроенного справочника для кнопки и клавиши F1. */
     val help =
         object : AbstractAction("Справка (F1)") {
@@ -348,31 +436,64 @@ fun window(processor: Processor) {
                 )
             }
         }
-    tools.add(JButton(help))
+    val helpButton = EditorButton("Справка (F1)").apply { addActionListener(help) }
+    exampleBar.add(helpButton)
+    if (onMac) installMacMenu(frame, open, save, run, step, restart, helpButton)
     frame.rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke("F1"), "help")
     frame.rootPane.actionMap.put("help", help)
     val tables =
-        JPanel(java.awt.GridLayout(2, 1)).apply {
-            add(panel("Таблица макроопределений", JScrollPane(macros)))
-            add(panel("Глобальные переменные", JScrollPane(variables)))
+        JSplitPane(
+            JSplitPane.VERTICAL_SPLIT,
+            editorPanel("Макроопределения", tableScroll(macros), macroCount),
+            editorPanel("Переменные", tableScroll(variables), variableCount),
+        ).apply {
+            border = null
+            background = canvas
+            dividerSize = 10
+            resizeWeight = 0.7
+            isContinuousLayout = true
         }
     val columns =
-        JPanel(java.awt.GridLayout(1, 3, 6, 0)).apply {
-            add(panel("Исходный код", JScrollPane(source)))
+        JPanel(GridLayout(1, 3, 10, 0)).apply {
+            background = canvas
+            border = BorderFactory.createEmptyBorder(0, 14, 0, 14)
+            sourceName.preferredSize = Dimension(112, sourceName.preferredSize.height)
+            sourceName.horizontalAlignment = JLabel.RIGHT
+            add(editorPanel("Исходный код", codeScroll(source), sourceName))
             add(tables)
-            add(panel("Результат раскрытия", JScrollPane(result)))
+            add(editorPanel("Результат раскрытия", codeScroll(result), outputSize))
         }
     val toolbar =
-        JPanel(BorderLayout()).apply {
-            add(exampleBar, BorderLayout.NORTH)
-            add(tools, BorderLayout.CENTER)
+        JPanel(BorderLayout(0, 8)).apply {
+            background = canvas
+            border = BorderFactory.createEmptyBorder(12, 7, 12, 7)
+            add(tools, BorderLayout.WEST)
+            add(exampleBar, BorderLayout.EAST)
+            val oneRowWidth = preferredSize.width
+            addComponentListener(
+                object : ComponentAdapter() {
+                    override fun componentResized(e: ComponentEvent) {
+                        val narrow = width < oneRowWidth
+                        val layout = layout as BorderLayout
+                        if (narrow == (layout.getConstraints(tools) == BorderLayout.NORTH)) return
+                        remove(tools)
+                        remove(exampleBar)
+                        add(tools, if (narrow) BorderLayout.NORTH else BorderLayout.WEST)
+                        add(exampleBar, if (narrow) BorderLayout.SOUTH else BorderLayout.EAST)
+                        revalidate()
+                    }
+                },
+            )
         }
     frame.add(toolbar, BorderLayout.NORTH)
     frame.add(columns)
-    frame.add(status, BorderLayout.SOUTH)
-    frame.preferredSize = Dimension(1080, 620)
+    frame.add(footer, BorderLayout.SOUTH)
+    val screen = GraphicsEnvironment.getLocalGraphicsEnvironment().maximumWindowBounds
+    frame.preferredSize = Dimension(minOf(1220, screen.width - 40), minOf(746, screen.height - 44))
     frame.defaultCloseOperation = JFrame.EXIT_ON_CLOSE
     frame.pack()
+    tables.setDividerLocation(0.7)
+    frame.minimumSize = Dimension(maxOf(tools.preferredSize.width, exampleBar.preferredSize.width) + 32, 490)
     frame.setLocationRelativeTo(null)
     frame.isVisible = true
 }

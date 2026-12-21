@@ -13,6 +13,10 @@ fun createProcessor(): Processor = SinglePassProcessor()
 fun main(args: Array<String>) {
     val processor = createProcessor()
     if (args.isEmpty()) {
+        if (onMac) {
+            System.setProperty("apple.laf.useScreenMenuBar", "true")
+            System.setProperty("apple.awt.application.name", "Macro34")
+        }
         SwingUtilities.invokeLater { window(processor) }
     } else {
         runCli(args, processor)

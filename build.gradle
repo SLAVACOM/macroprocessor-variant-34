@@ -47,6 +47,7 @@ def appName = "Macro${project.name.split('-').last()}"
 
 def installedApp = tasks.named('installDist').map { it.destinationDir }
 def consoleLauncher = layout.projectDirectory.file('gradle/windows-console.properties')
+def macIcon = layout.projectDirectory.file('gradle/Macro34.icns')
 
 def registerAppImage = { String taskName, String platform, String outputFolder, String imageName,
                          String packager, List launcherOptions ->
@@ -57,6 +58,9 @@ def registerAppImage = { String taskName, String platform, String outputFolder, 
         dependsOn tasks.named('installDist')
         inputs.dir(installedApp)
         if (platform == 'Windows') inputs.file(consoleLauncher)
+        if (platform == 'macOS') inputs.file(macIcon)
+        inputs.property('launcherOptions', launcherOptions)
+        inputs.property('packagingJdk', System.getProperty('java.runtime.version'))
         outputs.dir(destinationDirectory.map { it.dir(imageName) })
 
         File stagingDirectory
@@ -105,4 +109,17 @@ def registerAppImage = { String taskName, String platform, String outputFolder, 
 }
 registerAppImage('packageWindows', 'Windows', 'windows', appName, 'jpackage.exe',
     ['--add-launcher', "${appName}-CLI=${consoleLauncher.asFile}"])
-registerAppImage('packageMac', 'macOS', 'macos', "${appName}.app", 'jpackage', [])
+registerAppImage('packageMac', 'macOS', 'macos', "${appName}.app", 'jpackage',
+    ['--icon', macIcon.asFile.absolutePath, '--mac-package-identifier', "org.slavacom.${appName.toLowerCase()}"])
+
+tasks.register('packageMacZip', Exec) {
+    group = 'distribution'
+    description = 'Archive the standalone Mac application with its executable permissions.'
+    dependsOn tasks.named('packageMac')
+    def app = layout.buildDirectory.dir("macos/${appName}.app")
+    def arch = System.getProperty('os.arch') == 'aarch64' ? 'arm64' : 'x64'
+    def archive = layout.buildDirectory.file("macos/${appName}-macos-${arch}.zip")
+    inputs.dir(app)
+    outputs.file(archive)
+    commandLine 'ditto', '-c', '-k', '--sequesterRsrc', '--keepParent', app.get().asFile, archive.get().asFile
+}
