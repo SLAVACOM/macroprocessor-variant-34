@@ -1,0 +1,11 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Макропроцессор 34 — два макроса" type="Application" factoryName="Application">
+    <option name="MAIN_CLASS_NAME" value="MainKt" />
+    <option name="PROGRAM_PARAMETERS" value="-interactive -input_file examples/console/report.asm -output_file build/console-6.asm" />
+    <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <module name="macro-34.main" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

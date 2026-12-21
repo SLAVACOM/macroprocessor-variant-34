@@ -91,10 +91,12 @@ data class DefinitionRegistered(
  *
  * @property header заголовок с именем и значениями параметров по умолчанию.
  * @property body строки тела для отображения в редакторе.
+ * @property sourceLine номер строки MACRO в исходном тексте.
  */
 data class DefinitionSnapshot(
     val header: String,
     val body: List<String>,
+    val sourceLine: Int,
 )
 
 /**

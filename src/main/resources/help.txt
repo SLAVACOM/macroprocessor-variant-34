@@ -13,6 +13,11 @@ WHILE I<2 … ENDW повторяет тело, пока условие исти
 Macro34.exe открывает редактор, Macro34-CLI.exe принимает ключи из примеров ниже. Для переноса используйте всю папку Macro34 со встроенной Java.
 
 Консоль из каталога проекта
+.\gradlew.bat -q run --args="-interactive"
+В меню выберите 1 для шага, 2 для продолжения до конца, 3 для просмотра исходника, 4 для результата, 5 для переменных, 6 для определений, 9 для имён макросов. Команда 7 завершает обработку и сохраняет результат, 8 перечитывает файл, 0 завершает работу. Знак ? повторяет меню.
+По умолчанию открывается input.txt или встроенный пример, если файла нет. Результат сохраняется в output.txt. Можно указать свои пути с помощью -input_file и -output_file.
+
+Автоматическая обработка и справка
 .\gradlew.bat run --args="-input_file src/main/resources/demo.asm -output_file result.asm"
 .\gradlew.bat run --args="/input_file src/main/resources/demo.asm /output_file result.asm"
 .\gradlew.bat run --args="-help"
