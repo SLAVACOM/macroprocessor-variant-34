@@ -116,7 +116,7 @@ internal fun parseLine(
  *
  * @param line строка для привязки диагностики.
  * @param words аргументы в форме ИМЯ=значение.
- * @return соответствия имён и значений.
+ * @return соответствия имён и значений. В заголовке пустое значение обозначает обязательный ключ.
  * @throws IllegalStateException если запись некорректна или ключ повторён.
  */
 internal fun bindings(
@@ -126,11 +126,12 @@ internal fun bindings(
     val result = mutableMapOf<String, String>()
     for (word in words) {
         if ('=' !in word) line.fail("Ожидается ИМЯ=значение. Позиционные параметры не поддерживаются")
-        val parts = word.split('=', limit = 2)
-        if (!identifier.matches(parts[0]) || parts[1].isEmpty() || '=' in quotedField.replace(parts[1], "")) {
+        val (name, value) = word.split('=', limit = 2)
+        if (!identifier.matches(name) || '=' in quotedField.replace(value, "")) {
             line.fail("Ожидается ИМЯ=значение")
         }
-        if (result.put(parts[0], parts[1]) != null) line.fail("Повтор ключа")
+        if (value.isEmpty() && !line.isDefinition) line.fail("При вызове укажите значение параметра $name")
+        if (result.put(name, value) != null) line.fail("Повтор ключа")
     }
     return result
 }

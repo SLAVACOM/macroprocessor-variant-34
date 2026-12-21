@@ -64,9 +64,12 @@ internal class Expansion {
             }
             val args = bindings(line, line.words.drop(1))
             if (!macro.params.keys.containsAll(args.keys)) line.fail("Неизвестный параметр")
+            val params = macro.params + args
+            for ((name, value) in params) {
+                if (value.isEmpty()) line.fail("Не задан обязательный параметр $name для макроса ${line.op}")
+            }
             val labels = labelAllocator.forExpansion(line.op, macro.labelNames)
             val jumps = macro.jumps
-            val params = macro.params + args
             yield(LineProcessed(line.number))
             var pc = 0
             while (pc < macro.body.size) {
