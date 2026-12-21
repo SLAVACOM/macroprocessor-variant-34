@@ -106,7 +106,7 @@ internal class InteractiveConsole(
     private fun printVariables(session: ProcessingSession) {
         val variables = session.globals()
         if (variables.isEmpty()) out.println("Переменных пока нет.")
-        for (variable in variables) out.println("${variable.name} = ${variable.value}")
+        for (variable in variables) out.println("${variable.name} = ${variable.value ?: "—"}")
     }
 
     /** Возвращает false при выходе из сеанса с неисправленной ошибкой. */

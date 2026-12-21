@@ -347,7 +347,7 @@ fun window(processor: Processor) {
                     definition.body.ifEmpty { listOf("") }.mapIndexed { i, text -> listOf(if (i == 0) definition.header else "", text) }
                 },
             )
-            showRows(variables, session.globals().map { listOf(it.name, it.value.toString()) })
+            showRows(variables, session.globals().map { listOf(it.name, it.value?.toString() ?: "—") })
             variableCount.text = variables.rowCount.toString()
             result.text = session.result()
             val rows = result.programLineCount()

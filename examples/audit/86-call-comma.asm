@@ -1,0 +1,3 @@
+M MACRO A= B=
+MEND
+M A=3, ,B=4

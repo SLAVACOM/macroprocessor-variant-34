@@ -1,13 +1,18 @@
-﻿Домашняя работа по системному программированию. Вариант 34
+Домашняя работа по системному программированию. Вариант 34
 
 На Mac с Apple Silicon распакуйте Macro34-macos-arm64.zip и откройте Macro34.app двойным щелчком. В комплект входит Java. Для полного прохода нажмите ⌘Enter, для одного шага — F7, для сброса — ⌘R.
 
 В Windows распакуйте ZIP целиком и запустите build\windows\Macro34\Macro34.exe. В комплект входит Java. Исходный пример загружается автоматически. Нажмите «Полный проход». Консольная версия находится рядом в файле Macro34-CLI.exe.
+
+Для меню запустите в PowerShell из папки variant-34
+.\build\windows\Macro34\Macro34-CLI.exe -interactive
+Введите 2, затем 4 для просмотра результата. Команда 0 завершает работу. Справку открывает ключ -help.
 
 Отчёт и методичка находятся в этой папке в форматах DOCX и PDF.
 Протокол испытаний открывается в браузере из файла Испытания.html.
 
 В PowerShell из папки проекта с установленным JDK 17 выполните команды
 
+.\gradlew.bat check installDist
 $cp = (Get-ChildItem build/install/macro-34/lib/*.jar).FullName -join ";"
 java "-Dfile.encoding=UTF-8" -cp $cp checks/CompareModes.java 34

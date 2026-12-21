@@ -1,0 +1,5 @@
+VAR I
+M MACRO N=
+NOP
+MEND
+M N=$I

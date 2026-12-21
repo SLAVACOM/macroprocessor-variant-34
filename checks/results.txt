@@ -1,6 +1,15 @@
-﻿OK streaming: read limits, MEND, expansion, late name, first error, EOF
+﻿Вариант 34. Windows, JDK 17.0.14
+Gradle build check installDist packageWindows — успешно
+Spotless — успешно
+13/13 модульных тестов (4 InteractiveConsoleTest, 3 KeywordParameterTest, 6 ReviewTest)
+110/110 эталонов в каждом режиме (42 результата и 68 ожидаемых ошибок)
+16/16 дополнительных запусков Macro34-CLI.exe
+12/12 сценариев консольного меню (8 результатов и 4 ожидаемые ошибки)
+Входы и результаты дополнительных запусков приведены в Испытания.html.
+
+OK streaming: read limits, MEND, expansion, late name, first error, EOF
 OK single pass and late label collisions
-OK GUI step, MEND and delayed error
+OK GUI step, full pass, progress, MEND and delayed error
 OK same path CLI and GUI
 OK CLI keys and F1 help
 OK 01-keywords.asm
@@ -13,7 +22,18 @@ OK 07-position.asm
 OK 08-repeated-key.asm
 OK 09-unknown-key.asm
 OK 10-unclosed.asm
+OK 100-reserved-instruction.asm
+OK 101-spaced-key.asm
+OK 102-spaced-value.asm
+OK 103-start-late.asm
+OK 104-start-repeat.asm
+OK 105-start-comment.asm
+OK 106-start-inside.asm
+OK 107-default-ref.asm
+OK 108-unused-unknown.asm
+OK 109-bare-if.asm
 OK 11-unclosed-macro.asm
+OK 110-quoted-reference.asm
 OK 12-repeat-label.asm
 OK 13-start-negative.asm
 OK 14-collision.asm
@@ -73,3 +93,32 @@ OK 67-top-level-condition.asm
 OK 68-labeled-call.asm
 OK 69-literal-collision.asm
 OK 70-early-error.asm
+OK 71-key-raw.asm
+OK 72-key-var-cond.asm
+OK 73-key-unknown.asm
+OK 74-key-commas.asm
+OK 75-bad-loop-false.asm
+OK 76-key-byte.asm
+OK 77-byte.asm
+OK 78-var-one.asm
+OK 79-cycle-key.asm
+OK 80-key-mixed.asm
+OK 81-missing-after-first.asm
+OK 82-key-var-withQuotes.asm
+OK 83-repeat-zero-one.asm
+OK 84-freeze-while.asm
+OK 85-header-comma.asm
+OK 86-call-comma.asm
+OK 87-quoted-comma.asm
+OK 88-if-shape.asm
+OK 89-lazy-condition.asm
+OK 90-hex-byte.asm
+OK 91-unset-read.asm
+OK 92-unset-inc.asm
+OK 93-unset-arg.asm
+OK 94-unset-condition.asm
+OK 95-redeclare.asm
+OK 96-conflict-header.asm
+OK 97-conflict-call.asm
+OK 98-reserved-param.asm
+OK 99-reserved-var.asm

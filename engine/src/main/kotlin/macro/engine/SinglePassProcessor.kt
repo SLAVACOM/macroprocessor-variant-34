@@ -40,9 +40,14 @@ private class Session : ProcessingSession {
             var active: Definition? = null
             var number = 0
             var ended = false
+            var hasCode = false
             while (lines.hasNext()) {
                 val line = parseLine(lines.next(), ++number) ?: continue
                 if (ended) line.fail("Команды и определения после END не поддерживаются")
+                if (active == null && line.isStart && hasCode) {
+                    line.fail("START допустима только один раз в начале программы")
+                }
+                hasCode = true
                 val current = active
                 when {
                     current != null -> {
@@ -66,15 +71,16 @@ private class Session : ProcessingSession {
                             line.fail("Недопустимое или повторное имя макроса")
                         }
                         active = Definition(line)
+                        expansion.checkParams(active, line)
                         yield(LineProcessed(number))
                     }
 
                     else -> {
                         checkStatement(line)
                         ended = line.mnemonic == "END"
-                        val macro = macros[line.op]
+                        val macro = if (line.isStart) null else macros[line.op]
                         if (macro == null && line.op !in directives && line.op !in instructions &&
-                            identifier.matches(line.op) && line.words.getOrNull(1) != "START"
+                            identifier.matches(line.op) && !line.isStart
                         ) {
                             line.fail("Макрос ${line.op} должен быть определён до вызова")
                         }

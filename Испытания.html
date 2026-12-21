@@ -1,6 +1,7 @@
 <!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Испытания макропроцессора. Вариант 34</title>
-<style>body{margin:34px auto;padding:0 20px;max-width:860px;color:#1b3249;font:16px/1.53 "Segoe UI",sans-serif}h1{font-size:30px;line-height:1.13}b{color:#065f59}pre{padding:10px;background:#f1f5f8;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 Consolas,monospace}details{border-bottom:1px solid #dfe4eb}summary{cursor:pointer;padding:9px 0}summary:hover{background:#f6fafb}summary span{float:right;color:#066254;font-size:14px}small{color:#486176}a{color:#0a628a}@media(max-width:600px){summary span{float:none;display:block}}</style><body><small>Домашняя работа · Системное программирование</small><h1>Испытания макропроцессора. Вариант 34</h1><p><b>70 из 70 · Ядро, консоль и графический режим</b></p><p>Корректных входов — 29. Ожидаемых отказов — 41. Каждый сценарий учтён один раз.</p><p>Итератор с ограничением чтения подтвердил порядок получения строк. Макрос появлялся в таблице на MEND. Во время раскрытия команды из тела не требовали новых строк входа. Эталоны приведены в examples/audit. Для допустимых входов проверены команды результата. Для ошибок проверены номер строки и начало сообщения. В консоли отклонённый вход оставляет прежний выходной файл без изменений. Отдельно проверены справка F1, пять встроенных примеров, открытие, сохранение, сброс и запрет записи поверх исходника в CLI и Swing.</p><p><a href="Отчёт-34.pdf">Отчёт</a> · <a href="Методичка-34.pdf">Методичка</a></p><details><summary>Как повторить проверку</summary><pre>В PowerShell из папки проекта с установленным JDK 17 выполните команды
+<style>body{margin:34px auto;padding:0 20px;max-width:860px;color:#1b3249;font:16px/1.53 "Segoe UI",sans-serif}h1{font-size:30px;line-height:1.13}b{color:#065f59}pre{padding:10px;background:#f1f5f8;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 Consolas,monospace}details{border-bottom:1px solid #dfe4eb}summary{cursor:pointer;padding:9px 0}summary:hover{background:#f6fafb}summary span{float:right;color:#066254;font-size:14px}small{color:#486176}a{color:#0a628a}@media(max-width:600px){summary span{float:none;display:block}}</style><body><small>Домашняя работа · Системное программирование</small><h1>Испытания макропроцессора. Вариант 34</h1><p><b>110 из 110 · Ядро, консоль и графический режим</b></p><p>Корректных входов — 42. Ожидаемых отказов — 68. Каждый сценарий учтён один раз.</p><p>Итератор с ограничением чтения подтвердил порядок получения строк. Макрос появлялся в таблице на MEND. Во время раскрытия команды из тела не требовали новых строк входа. Эталоны приведены в examples/audit. Для допустимых входов проверены команды результата. Для ошибок проверены номер строки и начало сообщения. В консоли отклонённый вход оставляет прежний выходной файл без изменений. Отдельно проверены справка F1, пять встроенных примеров, открытие, сохранение, сброс и запрет записи поверх исходника в CLI и Swing. Дополнительно прошли 13 модульных тестов и 12 сценариев интерактивного меню. Тесты 71–83 повторяют входы из examples/review. Входы 84–110 проверяют пограничные случаи.</p><p><a href="Отчёт-34.pdf">Отчёт</a> · <a href="Методичка-34.pdf">Методичка</a></p><details><summary>Как повторить проверку</summary><pre>В PowerShell из папки проекта с установленным JDK 17 выполните команды
 
+.\gradlew.bat check installDist
 $cp = (Get-ChildItem build/install/macro-34/lib/*.jar).FullName -join &quot;;&quot;
 java &quot;-Dfile.encoding=UTF-8&quot; -cp $cp checks/CompareModes.java 34</pre></details><details><summary><span>Результат совпал</span>01-keywords.asm</summary><small>Код выхода 0</small><p>Исходный текст</p><pre>m macro a=1 b=2
 l: ADD $a $b
@@ -411,7 +412,206 @@ L_M_0_1: BYTE &#x27;L_M_0&#x27;
 L_M_0: NOP
 JMP L_M_0</pre></details><details><summary><span>Ожидаемый отказ</span>70-early-error.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M
 BYTE &#x27;broken
-</pre><p>Начало диагностики</p><pre>Строка 1: Макрос M должен быть определён до вызова</pre></details><h2>Дополнительные прогоны Macro34-CLI.exe</h2><p>16 из 16. Для допустимых входов проверен текст результата, для ошибочных — код 1, номер строки и сохранность прежнего файла. Ниже приведена фактическая диагностика.</p><details><summary><span>Пройдено</span>1. Порядок ключей, вложенные IF и повторное раскрытие</summary><small>Код выхода 0</small><p>Исходный текст</p><pre>PAIR MACRO A=3 B=4
+</pre><p>Начало диагностики</p><pre>Строка 1: Макрос M должен быть определён до вызова</pre></details><details><summary><span>Результат совпал</span>71-key-raw.asm</summary><small>Код выхода 0</small><p>Исходный текст</p><pre>VAR I 3
+M MACRO N=
+WORD $N
+MEND
+M N=$I
+INC I
+M N=$I
+</pre><p>Полученный текст</p><pre>WORD 3
+WORD 4</pre></details><details><summary><span>Результат совпал</span>72-key-var-cond.asm</summary><small>Код выхода 0</small><p>Исходный текст</p><pre>VAR X 3
+M MACRO N=
+IF $N&gt;0
+WORD $N
+ENDIF
+MEND
+M N=$X
+</pre><p>Полученный текст</p><pre>WORD 3</pre></details><details><summary><span>Ожидаемый отказ</span>73-key-unknown.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M MACRO N=
+WORD $N
+MEND
+M N=$BAD
+</pre><p>Начало диагностики</p><pre>Строка 4: Неизвестное имя BAD</pre></details><details><summary><span>Ожидаемый отказ</span>74-key-commas.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M MACRO A=1 B=2
+ADD $A $B
+MEND
+M A=3,,B=4
+</pre><p>Начало диагностики</p><pre>Строка 4: Ожидается поле рядом с запятой</pre></details><details><summary><span>Ожидаемый отказ</span>75-bad-loop-false.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M MACRO
+IF 0=1
+WHILE
+ENDW
+ENDIF
+MEND
+M
+</pre><p>Начало диагностики</p><pre>Строка 3: Ошибка сравнения в WHILE</pre></details><details><summary><span>Ожидаемый отказ</span>76-key-byte.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M MACRO V=
+BYTE $V
+MEND
+M V=X&#x27;GG&#x27;
+</pre><p>Начало диагностики</p><pre>Строка 2: Ожидается литерал BYTE</pre></details><details><summary><span>Ожидаемый отказ</span>77-byte.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>BYTE X&#x27;GG&#x27;
+</pre><p>Начало диагностики</p><pre>Строка 1: Ожидается литерал BYTE</pre></details><details><summary><span>Результат совпал</span>78-var-one.asm</summary><small>Код выхода 0</small><p>Исходный текст</p><pre>VAR I
+SET I 2
+INC I
+WORD $I
+</pre><p>Полученный текст</p><pre>WORD 3</pre></details><details><summary><span>Ожидаемый отказ</span>79-cycle-key.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M MACRO I=0
+VAR I 0
+WHILE $I&lt;2
+INC I
+ENDW
+MEND
+M
+</pre><p>Начало диагностики</p><pre>Строка 2: Имя переменной I совпадает с параметром</pre></details><details><summary><span>Результат совпал</span>80-key-mixed.asm</summary><small>Код выхода 0</small><p>Исходный текст</p><pre>M MACRO A= B=3
+ADD $A $B
+MEND
+M B=4 A=0
+M A=-3
+</pre><p>Полученный текст</p><pre>ADD 0 4
+ADD -3 3</pre></details><details><summary><span>Ожидаемый отказ</span>81-missing-after-first.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M MACRO A= B=3
+ADD $A $B
+MEND
+M B=4 A=0
+M B=1
+</pre><p>Начало диагностики</p><pre>Строка 5: Не задан обязательный параметр A</pre></details><details><summary><span>Результат совпал</span>82-key-var-withQuotes.asm</summary><small>Код выхода 0</small><p>Исходный текст</p><pre>VAR I 3
+M MACRO N=
+BYTE $N
+MEND
+M N=&#x27;$I&#x27;
+</pre><p>Полученный текст</p><pre>BYTE &#x27;$I&#x27;</pre></details><details><summary><span>Результат совпал</span>83-repeat-zero-one.asm</summary><small>Код выхода 0</small><p>Исходный текст</p><pre>PROG START 100
+REPEAT MACRO N=100
+VAR I 0
+HERE: NOP
+WHILE $I&lt;$N
+IF $I=0
+ADD $I 10
+ELSE
+Q: SUB $I 1
+JMP Q
+ENDIF
+INC I
+ENDW
+JMP HERE
+MEND
+REPEAT N=0
+REPEAT N=1
+END
+</pre><p>Полученный текст</p><pre>PROG START 100
+HERE_REPEAT_0: NOP
+JMP HERE_REPEAT_0
+HERE_REPEAT_1: NOP
+ADD 0 10
+JMP HERE_REPEAT_1
+END</pre></details><details><summary><span>Результат совпал</span>84-freeze-while.asm</summary><small>Код выхода 0</small><p>Исходный текст</p><pre>VAR I 2
+M MACRO N=
+VAR J 0
+WHILE J&lt;$N
+WORD $J
+DEC I
+INC J
+ENDW
+MEND
+M N=$I
+WORD $I
+</pre><p>Полученный текст</p><pre>WORD 0
+WORD 1
+WORD 0</pre></details><details><summary><span>Ожидаемый отказ</span>85-header-comma.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M MACRO A=3, ,B=4
+MEND
+</pre><p>Начало диагностики</p><pre>Строка 1: Ожидается поле рядом с запятой</pre></details><details><summary><span>Ожидаемый отказ</span>86-call-comma.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M MACRO A= B=
+MEND
+M A=3, ,B=4
+</pre><p>Начало диагностики</p><pre>Строка 3: Ожидается поле рядом с запятой</pre></details><details><summary><span>Результат совпал</span>87-quoted-comma.asm</summary><small>Код выхода 0</small><p>Исходный текст</p><pre>M MACRO A=C&#x27;a, ,b&#x27;,B=2
+BYTE $A, $B
+MEND
+M
+M A=&quot;x,,y&quot;, B=3
+</pre><p>Полученный текст</p><pre>BYTE C&#x27;a, ,b&#x27;, 2
+BYTE &quot;x,,y&quot;, 3</pre></details><details><summary><span>Ожидаемый отказ</span>88-if-shape.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M MACRO
+IF 0=1
+IF A===2
+ENDIF
+ENDIF
+MEND
+</pre><p>Начало диагностики</p><pre>Строка 3: Ошибка сравнения в IF</pre></details><details><summary><span>Результат совпал</span>89-lazy-condition.asm</summary><small>Код выхода 0</small><p>Исходный текст</p><pre>M MACRO
+IF 0=1
+WHILE $X&lt;2
+ENDW
+ENDIF
+NOP
+MEND
+M
+</pre><p>Полученный текст</p><pre>NOP</pre></details><details><summary><span>Результат совпал</span>90-hex-byte.asm</summary><small>Код выхода 0</small><p>Исходный текст</p><pre>M MACRO V=
+L: BYTE C&#x27;Go&#x27;, $V
+MEND
+M V=X&#x27;FF&#x27;
+BYTE X&#x27;FF&#x27;
+</pre><p>Полученный текст</p><pre>L_M_0: BYTE C&#x27;Go&#x27;, X&#x27;FF&#x27;
+BYTE X&#x27;FF&#x27;</pre></details><details><summary><span>Ожидаемый отказ</span>91-unset-read.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>VAR I
+WORD $I
+</pre><p>Начало диагностики</p><pre>Строка 2: Переменной I не присвоено значение</pre></details><details><summary><span>Ожидаемый отказ</span>92-unset-inc.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>VAR I
+INC I
+</pre><p>Начало диагностики</p><pre>Строка 2: Переменной I не присвоено значение</pre></details><details><summary><span>Ожидаемый отказ</span>93-unset-arg.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>VAR I
+M MACRO N=
+NOP
+MEND
+M N=$I
+</pre><p>Начало диагностики</p><pre>Строка 5: Переменной I не присвоено значение</pre></details><details><summary><span>Ожидаемый отказ</span>94-unset-condition.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>VAR I
+M MACRO
+IF I&lt;&gt;0
+ENDIF
+MEND
+M
+</pre><p>Начало диагностики</p><pre>Строка 3: Переменной I не присвоено значение</pre></details><details><summary><span>Ожидаемый отказ</span>95-redeclare.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>VAR I 0
+VAR I 1
+</pre><p>Начало диагностики</p><pre>Строка 2: Повторное объявление переменной I</pre></details><details><summary><span>Ожидаемый отказ</span>96-conflict-header.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>VAR I 1
+M MACRO I=2
+MEND
+</pre><p>Начало диагностики</p><pre>Строка 2: Параметр I совпадает с переменной</pre></details><details><summary><span>Ожидаемый отказ</span>97-conflict-call.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M MACRO I=2
+MEND
+VAR I 1
+M
+</pre><p>Начало диагностики</p><pre>Строка 4: Параметр I совпадает с переменной</pre></details><details><summary><span>Ожидаемый отказ</span>98-reserved-param.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M MACRO IF=1
+MEND
+</pre><p>Начало диагностики</p><pre>Строка 1: Зарезервированное имя IF</pre></details><details><summary><span>Ожидаемый отказ</span>99-reserved-var.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>VAR START 1
+</pre><p>Начало диагностики</p><pre>Строка 1: Зарезервированное имя START</pre></details><details><summary><span>Ожидаемый отказ</span>100-reserved-instruction.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>VAR ADD 0
+</pre><p>Начало диагностики</p><pre>Строка 1: Зарезервированное имя ADD</pre></details><details><summary><span>Ожидаемый отказ</span>101-spaced-key.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M MACRO N = 2
+MEND
+</pre><p>Начало диагностики</p><pre>Строка 1: Ожидается ИМЯ=значение</pre></details><details><summary><span>Ожидаемый отказ</span>102-spaced-value.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M MACRO N=2
+MEND
+M N= 2
+</pre><p>Начало диагностики</p><pre>Строка 3: При вызове укажите значение параметра N</pre></details><details><summary><span>Ожидаемый отказ</span>103-start-late.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>NOP
+START 1
+</pre><p>Начало диагностики</p><pre>Строка 2: START допустима только один раз в начале программы</pre></details><details><summary><span>Ожидаемый отказ</span>104-start-repeat.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>P START 100
+START 1
+</pre><p>Начало диагностики</p><pre>Строка 2: START допустима только один раз в начале программы</pre></details><details><summary><span>Результат совпал</span>105-start-comment.asm</summary><small>Код выхода 0</small><p>Исходный текст</p><pre>; a
+
+START 0
+END
+</pre><p>Полученный текст</p><pre>START 0
+END</pre></details><details><summary><span>Ожидаемый отказ</span>106-start-inside.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M MACRO
+P START 0
+MEND
+</pre><p>Начало диагностики</p><pre>Строка 2: Директива START внутри макроса</pre></details><details><summary><span>Результат совпал</span>107-default-ref.asm</summary><small>Код выхода 0</small><p>Исходный текст</p><pre>M MACRO N=$I
+WORD $N
+MEND
+M N=5
+VAR I 2
+M
+INC I
+M
+</pre><p>Полученный текст</p><pre>WORD 5
+WORD 2
+WORD 3</pre></details><details><summary><span>Ожидаемый отказ</span>108-unused-unknown.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M MACRO N=
+NOP
+MEND
+M N=$BAD
+</pre><p>Начало диагностики</p><pre>Строка 4: Неизвестное имя BAD</pre></details><details><summary><span>Ожидаемый отказ</span>109-bare-if.asm</summary><small>Код выхода 1</small><p>Исходный текст</p><pre>M MACRO
+IF
+ENDIF
+MEND
+</pre><p>Начало диагностики</p><pre>Строка 2: Ошибка сравнения в IF</pre></details><details><summary><span>Результат совпал</span>110-quoted-reference.asm</summary><small>Код выхода 0</small><p>Исходный текст</p><pre>M MACRO N=
+BYTE $N
+MEND
+M N=C&#x27;$BAD, ;text&#x27;
+M N=&quot;X&#x27;GG&#x27;&quot;
+</pre><p>Полученный текст</p><pre>BYTE C&#x27;$BAD, ;text&#x27;
+BYTE &quot;X&#x27;GG&#x27;&quot;</pre></details><h2>Дополнительные прогоны Macro34-CLI.exe</h2><p>16 из 16. Для допустимых входов проверен текст результата, для ошибочных — код 1, номер строки и сохранность прежнего файла. Ниже приведена фактическая диагностика.</p><details><summary><span>Пройдено</span>1. Порядок ключей, вложенные IF и повторное раскрытие</summary><small>Код выхода 0</small><p>Исходный текст</p><pre>PAIR MACRO A=3 B=4
 IF $A &lt; $B
 IF $B == 4
 ADD $A $B
