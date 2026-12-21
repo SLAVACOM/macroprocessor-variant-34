@@ -18,6 +18,7 @@ import javax.swing.JMenuBar
 import javax.swing.JMenuItem
 import javax.swing.JPanel
 import javax.swing.JScrollPane
+import javax.swing.JSplitPane
 import javax.swing.JTable
 import javax.swing.JTextArea
 import javax.swing.KeyStroke
@@ -29,6 +30,7 @@ internal val onMac = System.getProperty("os.name").startsWith("Mac")
 internal val canvas = Color(0xF2F3F6)
 internal val ink = Color(0x1C2431)
 internal val muted = Color(0x626D7C)
+internal val errorInk = Color(0xB42318)
 private val hairline = Color(0xDFE3E9)
 private val accent = Color(0x0669D5)
 private val codeFont = Font(if (onMac) "Menlo" else Font.MONOSPACED, Font.PLAIN, 14)
@@ -190,12 +192,25 @@ internal fun tableScroll(table: JTable): JScrollPane {
     return JScrollPane(table)
 }
 
+internal fun splitPanels(
+    top: JComponent,
+    bottom: JComponent,
+    weight: Double,
+) = JSplitPane(JSplitPane.VERTICAL_SPLIT, top, bottom).apply {
+    border = null
+    background = canvas
+    dividerSize = 10
+    resizeWeight = weight
+    isContinuousLayout = true
+}
+
 internal fun editorPanel(
     title: String,
     scroll: JScrollPane,
     detail: JLabel,
 ) = JPanel(BorderLayout()).apply {
     background = Color.WHITE
+    minimumSize = Dimension(0, 100)
     border = BorderFactory.createLineBorder(hairline)
     scroll.border = BorderFactory.createEmptyBorder()
     scroll.viewport.background = Color.WHITE

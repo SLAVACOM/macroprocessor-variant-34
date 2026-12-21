@@ -104,10 +104,40 @@ class CompareModes {
 
   static JTextArea area(boolean editable) {
     return controls.stream()
-        .filter(c -> c instanceof JTextArea a && a.isEditable() == editable)
+        .filter(
+            c ->
+                c instanceof JTextArea a
+                    && !"errors".equals(a.getName())
+                    && a.isEditable() == editable)
         .map(c -> (JTextArea) c)
         .findFirst()
         .orElseThrow();
+  }
+
+  static JTextArea errors() {
+    return controls.stream()
+        .filter(c -> "errors".equals(c.getName()))
+        .map(JTextArea.class::cast)
+        .findFirst()
+        .orElseThrow();
+  }
+
+  static JTable macroNames() {
+    return controls.stream()
+        .filter(c -> "macroNames".equals(c.getName()))
+        .map(JTable.class::cast)
+        .findFirst()
+        .orElseThrow();
+  }
+
+  static void checkMacro(String name, int start, int length) {
+    var table = macroNames();
+    require(
+        table.getRowCount() == 1
+            && name.equals(table.getValueAt(0, 0))
+            && Integer.toString(start).equals(table.getValueAt(0, 1))
+            && Integer.toString(length).equals(table.getValueAt(0, 2)),
+        "macro name, start or length");
   }
 
   static void require(boolean condition, String context) {
@@ -285,6 +315,22 @@ class CompareModes {
           frame[0] = (JFrame) Frame.getFrames()[0];
           require(frame[0].isShowing() && frame[0].getTitle().endsWith(variant), "GUI startup");
           collect(frame[0]);
+          require(
+              errors().isShowing()
+                  && !errors().getVisibleRect().isEmpty()
+                  && !errors().isEditable()
+                  && errors().getLineWrap()
+                  && errors().getText().isEmpty(),
+              "error panel");
+          var names = macroNames();
+          require(
+              names.isShowing()
+                  && !names.getVisibleRect().isEmpty()
+                  && names.getColumnCount() == 3
+                  && "Имя".equals(names.getColumnName(0))
+                  && "Начало".equals(names.getColumnName(1))
+                  && "Длина".equals(names.getColumnName(2)),
+              "macro names panel");
           var fullPass = button("Полный проход");
           require(
               fullPass.getVisibleRect().equals(new Rectangle(fullPass.getSize())),
@@ -318,13 +364,9 @@ class CompareModes {
           press("Следующий шаг");
           checkProgress(1, 2);
           require(
-              controls.stream()
-                  .anyMatch(
-                      c ->
-                          c instanceof JLabel l
-                              && l.getText() != null
-                              && l.getText().startsWith("Строка 2: Не закрыта кавычка")),
-              "GUI delayed error");
+              errors().getText().startsWith("Строка 2: Не закрыта кавычка"), "GUI delayed error");
+          press("Заново");
+          require(errors().getText().isEmpty(), "reset clears the error");
           area(true).setText("M MACRO\nNOP\nMEND\nM");
           press("Следующий шаг");
           press("Следующий шаг");
@@ -332,9 +374,11 @@ class CompareModes {
               controls.stream().noneMatch(c -> c instanceof JTable t && t.getRowCount() > 0),
               "early GUI registration");
           press("Следующий шаг");
+          checkMacro("M", 1, 1);
           require(
-              controls.stream().anyMatch(c -> c instanceof JTable t && t.getRowCount() > 0),
-              "GUI registration at MEND");
+              controls.stream().filter(c -> c instanceof JTable t && t.getRowCount() > 0).count()
+                  == 2,
+              "both macro tables populated at MEND");
           checkProgress(3, 4);
           press("Следующий шаг");
           press("Следующий шаг");
@@ -389,14 +433,7 @@ class CompareModes {
     SwingUtilities.invokeAndWait(
         () -> {
           protect[0].stop();
-          require(
-              controls.stream()
-                  .anyMatch(
-                      c ->
-                          c instanceof JLabel l
-                              && l.getText() != null
-                              && l.getText().contains("другой файл")),
-              "same GUI path");
+          require(errors().getText().contains("другой файл"), "same GUI path");
         });
     require(Files.readString(custom).equals(original), "input preserved");
     System.out.println("OK same path CLI and GUI");
@@ -423,6 +460,7 @@ class CompareModes {
             picker.setSelectedIndex(i + 1);
             require(normalized(area(true).getText()).equals(sampleInputs.get(i)), "example " + i);
             require(area(false).getText().isEmpty(), "example resets the result");
+            require(errors().getText().isEmpty(), "example clears the error");
           }
           picker.setSelectedIndex(1);
           press("Полный проход");
@@ -431,7 +469,10 @@ class CompareModes {
         });
     awaitEditor();
     SwingUtilities.invokeAndWait(
-        () -> require(picker.isEnabled(), "examples enabled after processing"));
+        () -> {
+          require(picker.isEnabled(), "examples enabled after processing");
+          checkMacro("REPEAT", 2, 11);
+        });
     javax.swing.Timer[] saveTimer = new javax.swing.Timer[1];
     SwingUtilities.invokeAndWait(() -> saveTimer[0] = choose("Сохранить результат", saved));
     try {
@@ -502,16 +543,12 @@ class CompareModes {
         awaitEditor();
         SwingUtilities.invokeAndWait(
             () -> {
-              if (error)
-                require(
-                    controls.stream()
-                        .anyMatch(
-                            c ->
-                                c instanceof JLabel l
-                                    && l.getText() != null
-                                    && l.getText().startsWith(diagnostic)),
-                    file + " GUI diagnostic");
-              else require(area(false).getText().equals(expected), file + " GUI output");
+              if (error) {
+                require(errors().getText().startsWith(diagnostic), file + " GUI diagnostic");
+              } else {
+                require(errors().getText().isEmpty(), file + " stale GUI diagnostic");
+                require(area(false).getText().equals(expected), file + " GUI output");
+              }
             });
         System.out.println("OK " + file.getFileName());
       }

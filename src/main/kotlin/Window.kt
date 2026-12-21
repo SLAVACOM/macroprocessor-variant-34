@@ -22,7 +22,6 @@ import javax.swing.JOptionPane
 import javax.swing.JPanel
 import javax.swing.JProgressBar
 import javax.swing.JScrollPane
-import javax.swing.JSplitPane
 import javax.swing.JTable
 import javax.swing.JTextArea
 import javax.swing.KeyStroke
@@ -40,9 +39,22 @@ fun window(processor: Processor) {
     val frame = JFrame("Макропроцессор · вариант 34")
     val source = JTextArea(Processor::class.java.getResource("/demo.asm")!!.readText())
     val result = JTextArea().apply { isEditable = false }
+    val errors =
+        JTextArea().apply {
+            name = "errors"
+            isEditable = false
+            lineWrap = true
+            wrapStyleWord = true
+            font = JLabel().font.deriveFont(13f)
+            foreground = errorInk
+            background = Color.WHITE
+            border = BorderFactory.createEmptyBorder(10, 13, 10, 13)
+        }
+    val errorCount = JLabel("0")
     val sourceName = JLabel("demo.asm")
     val outputSize = JLabel("Строк: 0")
     val macroCount = JLabel("0")
+    val nameCount = JLabel("0")
     val variableCount = JLabel("0")
     val lineHighlight = DefaultHighlighter.DefaultHighlightPainter(Color(0xDCEEFF))
 
@@ -71,6 +83,11 @@ fun window(processor: Processor) {
             fillsViewportHeight = true
         }
     val macros = table("Определение", "Строка тела")
+    val macroNames =
+        table("Имя", "Начало", "Длина").apply {
+            name = "macroNames"
+            columnModel.getColumn(0).preferredWidth = 160
+        }
     val variables = table("Имя", "Значение")
 
     /**
@@ -92,6 +109,22 @@ fun window(processor: Processor) {
             foreground = muted
             addPropertyChangeListener("text") { toolTipText = text }
         }
+
+    fun clearError() {
+        errors.text = ""
+        errorCount.text = "0"
+        errorCount.foreground = muted
+    }
+
+    fun showError(error: Throwable) {
+        errors.text = error.message ?: error.toString()
+        errors.caretPosition = 0
+        errorCount.text = "1"
+        errorCount.foreground = errorInk
+        status.foreground = errorInk
+        status.text = "Ошибка · см. подробности под результатом"
+    }
+
     val progress = JProgressBar()
     val progressText =
         JLabel().apply {
@@ -167,7 +200,7 @@ fun window(processor: Processor) {
             try {
                 action()
             } catch (e: Exception) {
-                status.text = e.message
+                showError(e)
             }
         }
         bar.add(this)
@@ -198,10 +231,13 @@ fun window(processor: Processor) {
         source.highlighter.removeAllHighlights()
         status.foreground = muted
         macroCount.text = "0"
+        nameCount.text = "0"
         variableCount.text = "0"
         outputSize.text = "Строк: 0"
         result.text = ""
+        clearError()
         showRows(macros, emptyList())
+        showRows(macroNames, emptyList())
         showRows(variables, emptyList())
         status.text = "Готов к обработке"
     }
@@ -230,9 +266,9 @@ fun window(processor: Processor) {
                 try {
                     finish(get())
                 } catch (e: ExecutionException) {
-                    status.text = (e.cause ?: e).message
+                    showError(e.cause ?: e)
                 } catch (e: Exception) {
-                    status.text = e.message
+                    showError(e)
                 } finally {
                     source.isEditable = true
                     editingControls.forEach { it.isEnabled = true }
@@ -291,20 +327,20 @@ fun window(processor: Processor) {
         fun display(error: Exception?) {
             failed = error != null
             val line = event?.sourceLine
-            status.foreground =
-                when {
-                    error != null -> Color(0xB42318)
-                    completed -> Color(0x167047)
-                    else -> ink
-                }
-            status.text =
-                when {
-                    error != null -> error.message
-                    completed -> "Обработка завершена · вариант 34"
-                    else -> "Проход ${session.pass} · строка $line"
-                }
+            if (error != null) {
+                showError(error)
+            } else {
+                clearError()
+                status.foreground = if (completed) Color(0x167047) else ink
+                status.text = if (completed) "Обработка завершена · вариант 34" else "Проход ${session.pass} · строка $line"
+            }
             val definitions = session.definitions()
             macroCount.text = definitions.size.toString()
+            nameCount.text = definitions.size.toString()
+            showRows(
+                macroNames,
+                definitions.map { listOf(it.header.substringBefore(' '), it.sourceLine.toString(), it.body.size.toString()) },
+            )
             showRows(
                 macros,
                 definitions.flatMap { definition ->
@@ -330,6 +366,8 @@ fun window(processor: Processor) {
             display(consume())
             updateProgress()
         } else {
+            clearError()
+            status.foreground = ink
             status.text = "Выполняется полный проход…"
             progressTimer.start()
             inBackground(::consume, ::display)
@@ -370,7 +408,7 @@ fun window(processor: Processor) {
             source.caretPosition = 0
             status.text = "Загружен пример «$title»"
         } catch (e: Exception) {
-            status.text = e.message ?: "Не удалось открыть пример «$title»"
+            showError(e)
         } finally {
             examplePicker.selectedIndex = 0
         }
@@ -405,6 +443,8 @@ fun window(processor: Processor) {
                         ) == JOptionPane.YES_OPTION
                     ) {
                         file.writeText(expanded + "\n")
+                        clearError()
+                        status.foreground = Color(0x167047)
                         status.text = "Результат сохранён"
                     }
                 }
@@ -441,18 +481,19 @@ fun window(processor: Processor) {
     if (onMac) installMacMenu(frame, open, save, run, step, restart, helpButton)
     frame.rootPane.getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke("F1"), "help")
     frame.rootPane.actionMap.put("help", help)
-    val tables =
-        JSplitPane(
-            JSplitPane.VERTICAL_SPLIT,
+    val definitions =
+        splitPanels(
             editorPanel("Макроопределения", tableScroll(macros), macroCount),
-            editorPanel("Переменные", tableScroll(variables), variableCount),
-        ).apply {
-            border = null
-            background = canvas
-            dividerSize = 10
-            resizeWeight = 0.7
-            isContinuousLayout = true
-        }
+            editorPanel("Имена макросов", tableScroll(macroNames), nameCount),
+            0.74,
+        )
+    val tables = splitPanels(definitions, editorPanel("Переменные", tableScroll(variables), variableCount), 0.77)
+    val output =
+        splitPanels(
+            editorPanel("Результат раскрытия", codeScroll(result), outputSize),
+            editorPanel("Ошибки", JScrollPane(errors), errorCount),
+            0.77,
+        )
     val columns =
         JPanel(GridLayout(1, 3, 10, 0)).apply {
             background = canvas
@@ -461,7 +502,7 @@ fun window(processor: Processor) {
             sourceName.horizontalAlignment = JLabel.RIGHT
             add(editorPanel("Исходный код", codeScroll(source), sourceName))
             add(tables)
-            add(editorPanel("Результат раскрытия", codeScroll(result), outputSize))
+            add(output)
         }
     val toolbar =
         JPanel(BorderLayout(0, 8)).apply {
@@ -492,8 +533,11 @@ fun window(processor: Processor) {
     frame.preferredSize = Dimension(minOf(1220, screen.width - 40), minOf(746, screen.height - 44))
     frame.defaultCloseOperation = JFrame.EXIT_ON_CLOSE
     frame.pack()
-    tables.setDividerLocation(0.7)
-    frame.minimumSize = Dimension(maxOf(tools.preferredSize.width, exampleBar.preferredSize.width) + 32, 490)
+    tables.setDividerLocation(tables.resizeWeight)
+    output.setDividerLocation(output.resizeWeight)
+    frame.validate()
+    definitions.setDividerLocation(definitions.resizeWeight)
+    frame.minimumSize = Dimension(maxOf(tools.preferredSize.width, exampleBar.preferredSize.width) + 32, 520)
     frame.setLocationRelativeTo(null)
     frame.isVisible = true
 }
